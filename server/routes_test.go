@@ -136,18 +136,24 @@ func TestNewMuxSiteHosts(t *testing.T) {
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, req)
 
-			got := "static"
-			switch rec.Code {
-			case http.StatusMovedPermanently:
+			// The docs handler sets its own CSP even when it answers 404,
+			// which it does for every page until `make docs` fills
+			// docsite/dist (it isn't built in CI's Go tests).
+			isDocs := strings.Contains(rec.Header().Get("Content-Security-Policy"), "script-src 'self' 'unsafe-inline'")
+			var got string
+			switch {
+			case rec.Code == http.StatusMovedPermanently:
 				got = "redirect " + rec.Header().Get("Location")
-			case http.StatusNotFound:
-				got = "not found"
-			case http.StatusTeapot:
-			default:
+			case rec.Code == http.StatusTeapot:
+				got = "static"
+			case isDocs:
 				got = "docs"
-				if strings.Contains(rec.Body.String(), "is used by") {
-					got = "landing"
-				}
+			case rec.Code == http.StatusNotFound:
+				got = "not found"
+			case strings.Contains(rec.Body.String(), "is used by"):
+				got = "landing"
+			default:
+				got = rec.Header().Get("Content-Type")
 			}
 			if got != tt.want {
 				t.Errorf("GET %s/ served %s (status %d), want %s", tt.host, got, rec.Code, tt.want)
