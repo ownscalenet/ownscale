@@ -929,6 +929,32 @@ func (s *Service) restartHeadscale(ctx context.Context, subdomain string) (err e
 	return nil
 }
 
+// CheckStart starts subdomain's headscale from the stored config, as Ensure
+// would, and stops it again. osa runs it on a copy of the data, so an
+// upgrade's new version can prove every organization still starts before
+// the old one stops.
+func (s *Service) CheckStart(ctx context.Context, subdomain string) (err error) {
+	defer derrors.Wrap(&err, "s.CheckStart(%q)", subdomain)
+
+	s.orgLock(subdomain).Lock()
+	defer s.orgLock(subdomain).Unlock()
+
+	org, hsCfg, err := s.loadConfig(ctx, subdomain)
+	if err != nil {
+		return err
+	}
+	if !s.hasDatabase(subdomain) {
+		return ErrDatabaseMissing
+	}
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	if err := s.startLocked(ctx, org.ID, subdomain, hsCfg); err != nil {
+		return err
+	}
+	rt, _ := s.orgs.Load(subdomain)
+	return stopLocked(ctx, rt)
+}
+
 // stopLocked stops rt's headscale instance, if any, and closes its
 // connections. Callers hold the org's orgLock.
 func stopLocked(ctx context.Context, rt *orgRuntime) error {

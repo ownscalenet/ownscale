@@ -31,6 +31,7 @@ func main() {
 		newGenLocalCACommand(rootFlags),
 		newRestoreCommand(rootFlags),
 		newVerifyCommand(rootFlags),
+		newCheckCommand(rootFlags),
 		newDevboxKeyCommand(rootFlags),
 		newHeadscaleCommand(rootFlags),
 	)

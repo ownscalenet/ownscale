@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -47,17 +48,25 @@ func newGooseProvider() (*goose.Provider, *slog.Logger, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-
-	migrationsFS, err := fs.Sub(db.MigrationsFS, "migrations")
+	provider, err := gooseProvider(pool)
 	if err != nil {
-		return nil, nil, fmt.Errorf("migrations fs: %w", err)
-	}
-
-	provider, err := goose.NewProvider(goose.DialectSQLite3, pool, migrationsFS)
-	if err != nil {
-		return nil, nil, fmt.Errorf("goose provider: %w", err)
+		return nil, nil, err
 	}
 	return provider, logger, nil
+}
+
+// gooseProvider returns a goose.Provider applying the embedded migrations
+// to pool.
+func gooseProvider(pool *sql.DB) (*goose.Provider, error) {
+	migrationsFS, err := fs.Sub(db.MigrationsFS, "migrations")
+	if err != nil {
+		return nil, fmt.Errorf("migrations fs: %w", err)
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, pool, migrationsFS)
+	if err != nil {
+		return nil, fmt.Errorf("goose provider: %w", err)
+	}
+	return provider, nil
 }
 
 func newMigrateUpCommand(parent *ff.FlagSet) *ff.Command {
