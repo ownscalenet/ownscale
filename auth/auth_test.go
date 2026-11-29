@@ -1,8 +1,10 @@
 package auth
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/markbates/goth"
@@ -195,11 +197,12 @@ func TestSetupCookieOptions(t *testing.T) {
 }
 
 // newTestOIDCServer spins up a plain HTTP test server serving a minimal
-// OIDC discovery document, so RegisterUpstreamOIDC can be exercised
-// end-to-end against a real HTTP GET. Plain HTTP (rather than TLS) is fine
-// here: trust-store behavior is established at the OS level, ahead of time,
-// via LocalCADir/SSL_CERT_DIR (see localca and compose.dev.yaml).
-func newTestOIDCServer(t *testing.T) *httptest.Server {
+// OIDC discovery document with scopesSupported, so RegisterUpstreamOIDC can
+// be exercised end-to-end against a real HTTP GET. Plain HTTP (rather than
+// TLS) is fine here: trust-store behavior is established at the OS level,
+// ahead of time, via LocalCADir/SSL_CERT_DIR (see localca and
+// compose.dev.yaml).
+func newTestOIDCServer(t *testing.T, scopesSupported []string) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
@@ -207,24 +210,56 @@ func newTestOIDCServer(t *testing.T) *httptest.Server {
 
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{
-			"issuer": "` + srv.URL + `",
-			"authorization_endpoint": "` + srv.URL + `/auth",
-			"token_endpoint": "` + srv.URL + `/token",
-			"userinfo_endpoint": "` + srv.URL + `/userinfo"
-		}`))
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"issuer":                 srv.URL,
+			"authorization_endpoint": srv.URL + "/auth",
+			"token_endpoint":         srv.URL + "/token",
+			"userinfo_endpoint":      srv.URL + "/userinfo",
+			"scopes_supported":       scopesSupported,
+		})
 	})
 	return srv
 }
 
+// TestRegisterUpstreamOIDC checks the groups scope is requested only when
+// the provider advertises it.
 func TestRegisterUpstreamOIDC(t *testing.T) {
-	srv := newTestOIDCServer(t)
-
-	if err := RegisterUpstreamOIDC(srv.URL, "client-id", "client-secret", "https://example.com/auth/oidc/callback"); err != nil {
-		t.Fatalf("RegisterUpstreamOIDC: %v", err)
+	tests := []struct {
+		name            string
+		scopesSupported []string
+		wantScope       string
+	}{
+		{"groups advertised", []string{"openid", "email", "groups", "profile"}, "openid email profile groups"},
+		{"groups not advertised", []string{"openid", "email", "profile"}, "openid email profile"},
+		{"no scopes_supported", nil, "openid email profile"},
 	}
-	if _, err := goth.GetProvider(UpstreamProviderName); err != nil {
-		t.Errorf("GetProvider(%q) after RegisterUpstreamOIDC: %v", UpstreamProviderName, err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := newTestOIDCServer(t, tt.scopesSupported)
+
+			if err := RegisterUpstreamOIDC(srv.URL, "client-id", "client-secret", "https://example.com/auth/oidc/callback"); err != nil {
+				t.Fatalf("RegisterUpstreamOIDC: %v", err)
+			}
+			provider, err := goth.GetProvider(UpstreamProviderName)
+			if err != nil {
+				t.Fatalf("GetProvider(%q): %v", UpstreamProviderName, err)
+			}
+			sess, err := provider.BeginAuth("state")
+			if err != nil {
+				t.Fatalf("BeginAuth: %v", err)
+			}
+			authURL, err := sess.GetAuthURL()
+			if err != nil {
+				t.Fatalf("GetAuthURL: %v", err)
+			}
+			u, err := url.Parse(authURL)
+			if err != nil {
+				t.Fatalf("parse auth URL: %v", err)
+			}
+			if got := u.Query().Get("scope"); got != tt.wantScope {
+				t.Errorf("scope = %q, want %q", got, tt.wantScope)
+			}
+		})
 	}
 }
 

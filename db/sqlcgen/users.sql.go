@@ -43,7 +43,7 @@ func (q *Queries) CountOrgUsers(ctx context.Context, organizationID string) (int
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (id, organization_id, role, provider, provider_user_id, email, name, avatar_url, email_verified, headscale_user_id)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id
+RETURNING id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, upstream_groups
 `
 
 type CreateUserParams struct {
@@ -87,6 +87,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.LastLoginAt,
 		&i.Role,
 		&i.HeadscaleUserID,
+		&i.UpstreamGroups,
 	)
 	return i, err
 }
@@ -101,7 +102,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id string) error {
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id FROM users WHERE id = ?
+SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, upstream_groups FROM users WHERE id = ?
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
@@ -121,12 +122,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 		&i.LastLoginAt,
 		&i.Role,
 		&i.HeadscaleUserID,
+		&i.UpstreamGroups,
 	)
 	return i, err
 }
 
 const getUserByProvider = `-- name: GetUserByProvider :one
-SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id FROM users WHERE provider = ? AND provider_user_id = ?
+SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, upstream_groups FROM users WHERE provider = ? AND provider_user_id = ?
 `
 
 type GetUserByProviderParams struct {
@@ -151,12 +153,13 @@ func (q *Queries) GetUserByProvider(ctx context.Context, arg GetUserByProviderPa
 		&i.LastLoginAt,
 		&i.Role,
 		&i.HeadscaleUserID,
+		&i.UpstreamGroups,
 	)
 	return i, err
 }
 
 const listUsersByOrganization = `-- name: ListUsersByOrganization :many
-SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id FROM users WHERE organization_id = ? ORDER BY created_at
+SELECT id, organization_id, provider, provider_user_id, email, name, avatar_url, created_at, updated_at, email_verified, last_login_at, role, headscale_user_id, upstream_groups FROM users WHERE organization_id = ? ORDER BY created_at
 `
 
 func (q *Queries) ListUsersByOrganization(ctx context.Context, organizationID string) ([]User, error) {
@@ -182,6 +185,7 @@ func (q *Queries) ListUsersByOrganization(ctx context.Context, organizationID st
 			&i.LastLoginAt,
 			&i.Role,
 			&i.HeadscaleUserID,
+			&i.UpstreamGroups,
 		); err != nil {
 			return nil, err
 		}
@@ -197,7 +201,7 @@ func (q *Queries) ListUsersByOrganization(ctx context.Context, organizationID st
 }
 
 const listUsersWithOrganization = `-- name: ListUsersWithOrganization :many
-SELECT users.id, users.organization_id, users.provider, users.provider_user_id, users.email, users.name, users.avatar_url, users.created_at, users.updated_at, users.email_verified, users.last_login_at, users.role, users.headscale_user_id, organizations.subdomain AS org_subdomain
+SELECT users.id, users.organization_id, users.provider, users.provider_user_id, users.email, users.name, users.avatar_url, users.created_at, users.updated_at, users.email_verified, users.last_login_at, users.role, users.headscale_user_id, users.upstream_groups, organizations.subdomain AS org_subdomain
 FROM users
 LEFT JOIN organizations ON users.organization_id = organizations.id
 ORDER BY organizations.subdomain, users.email
@@ -217,6 +221,7 @@ type ListUsersWithOrganizationRow struct {
 	LastLoginAt     sql.NullTime
 	Role            string
 	HeadscaleUserID string `json:"-"`
+	UpstreamGroups  string
 	OrgSubdomain    sql.NullString
 }
 
@@ -243,6 +248,7 @@ func (q *Queries) ListUsersWithOrganization(ctx context.Context) ([]ListUsersWit
 			&i.LastLoginAt,
 			&i.Role,
 			&i.HeadscaleUserID,
+			&i.UpstreamGroups,
 			&i.OrgSubdomain,
 		); err != nil {
 			return nil, err
@@ -301,5 +307,19 @@ type UpdateUserRoleParams struct {
 
 func (q *Queries) UpdateUserRole(ctx context.Context, arg UpdateUserRoleParams) error {
 	_, err := q.db.ExecContext(ctx, updateUserRole, arg.Role, arg.ID)
+	return err
+}
+
+const updateUserUpstreamGroups = `-- name: UpdateUserUpstreamGroups :exec
+UPDATE users SET upstream_groups = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
+`
+
+type UpdateUserUpstreamGroupsParams struct {
+	UpstreamGroups string
+	ID             string
+}
+
+func (q *Queries) UpdateUserUpstreamGroups(ctx context.Context, arg UpdateUserUpstreamGroupsParams) error {
+	_, err := q.db.ExecContext(ctx, updateUserUpstreamGroups, arg.UpstreamGroups, arg.ID)
 	return err
 }

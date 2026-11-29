@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -253,6 +254,24 @@ func emailVerifiedFromGothUser(gothUser goth.User) bool {
 	return false
 }
 
+// groupsFromGothUser returns the "groups" claim of an OIDC login, which
+// providers send either as a list or as a single string. Other providers
+// have no such claim and get no groups.
+func groupsFromGothUser(gothUser goth.User) []string {
+	groups := []string{}
+	switch v := gothUser.RawData["groups"].(type) {
+	case string:
+		groups = append(groups, v)
+	case []any:
+		for _, g := range v {
+			if s, ok := g.(string); ok {
+				groups = append(groups, s)
+			}
+		}
+	}
+	return groups
+}
+
 func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 	gothUser, err := gothic.CompleteUserAuth(w, r)
 	if err != nil {
@@ -330,6 +349,21 @@ func (h *Handlers) AuthCallback(w http.ResponseWriter, r *http.Request) {
 		}); updErr != nil {
 			h.logger.Error("update user profile", "error", updErr)
 		}
+	}
+
+	// Failing the login keeps a user removed from a group from passing
+	// headscale's allowed_groups check with stale groups.
+	groups, err := json.Marshal(groupsFromGothUser(gothUser))
+	if err != nil {
+		h.serverError(w, r, err)
+		return
+	}
+	if err := h.queries.UpdateUserUpstreamGroups(ctx, sqlcgen.UpdateUserUpstreamGroupsParams{
+		UpstreamGroups: string(groups),
+		ID:             user.ID,
+	}); err != nil {
+		h.serverError(w, r, err)
+		return
 	}
 
 	if err := h.queries.TouchUserLastLogin(ctx, user.ID); err != nil {

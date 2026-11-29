@@ -22,6 +22,7 @@ import (
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 
+	"github.com/ownscalenet/ownscale/auth/oidcprovider"
 	"github.com/ownscalenet/ownscale/db"
 	"github.com/ownscalenet/ownscale/db/sqlcgen"
 	"github.com/ownscalenet/ownscale/derrors"
@@ -246,7 +247,7 @@ func headscaleConfig(p headscaleParams) (*types.Config, error) {
 			Issuer:         types.HTTPURL(hsCfg.OIDC.Issuer),
 			ClientID:       hsCfg.OIDC.ClientID,
 			ClientSecret:   types.Secret(hsCfg.OIDC.ClientSecret),
-			Scope:          []string{"openid", "profile", "email", "offline_access"},
+			Scope:          []string{"openid", "profile", "email", "offline_access", oidcprovider.ScopeGroups},
 			AllowedDomains: hsCfg.OIDC.AllowedDomains,
 			AllowedGroups:  hsCfg.OIDC.AllowedGroups,
 			AllowedUsers:   hsCfg.OIDC.AllowedUsers,

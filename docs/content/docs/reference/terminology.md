@@ -25,6 +25,11 @@ reusable, ephemeral, tagged, or any combination of these.
 
 An organization-wide allowlist of email domains, groups and users that may
 sign in to the organization through OIDC.
+Groups come from the `groups` claim of the
+"Sign in with SSO" provider, as reported at the user's last console sign-in.
+Ownscale requests the `groups` scope when the provider's discovery document
+lists it in `scopes_supported`.
+Other login providers and passkeys don't report groups.
 
 ### Autogroup
 

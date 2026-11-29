@@ -78,6 +78,7 @@ type User struct {
 	LastLoginAt     sql.NullTime
 	Role            string
 	HeadscaleUserID string `json:"-"`
+	UpstreamGroups  string
 }
 
 type WebauthnCredential struct {

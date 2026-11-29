@@ -3,9 +3,13 @@
 package auth
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/gorilla/sessions"
 	"github.com/markbates/goth"
@@ -56,10 +60,22 @@ func (s hostPrefixStore) New(r *http.Request, name string) (*sessions.Session, e
 	return s.CookieStore.New(r, "__Host-"+name)
 }
 
+// RegisterUpstreamOIDC enables login through a generic OIDC provider.
 func RegisterUpstreamOIDC(issuer, clientID, clientSecret, callbackURL string) (err error) {
 	defer derrors.Wrap(&err, "auth.RegisterUpstreamOIDC(%s)", clientID)
 	discoveryURL := strings.TrimSuffix(issuer, "/") + "/.well-known/openid-configuration"
-	provider, err := openidConnect.New(clientID, clientSecret, callbackURL, discoveryURL, "openid", "email", "profile")
+	scopes := []string{"openid", "email", "profile"}
+	// Some providers only send the groups claim when the groups scope is
+	// requested, while others reject unknown scopes, so only ask for it
+	// when advertised.
+	supported, err := scopesSupported(discoveryURL)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(supported, "groups") {
+		scopes = append(scopes, "groups")
+	}
+	provider, err := openidConnect.New(clientID, clientSecret, callbackURL, discoveryURL, scopes...)
 	if err != nil {
 		return fmt.Errorf("build upstream OIDC provider %q: %w", issuer, err)
 	}
@@ -67,6 +83,28 @@ func RegisterUpstreamOIDC(issuer, clientID, clientSecret, callbackURL string) (e
 
 	goth.UseProviders(provider)
 	return nil
+}
+
+// scopesSupported returns the scopes_supported of the OIDC discovery
+// document at discoveryURL.
+func scopesSupported(discoveryURL string) (_ []string, err error) {
+	defer derrors.Wrap(&err, "scopesSupported(%q)", discoveryURL)
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Get(discoveryURL)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("status %s", resp.Status)
+	}
+	var doc struct {
+		ScopesSupported []string `json:"scopes_supported"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&doc); err != nil {
+		return nil, err
+	}
+	return doc.ScopesSupported, nil
 }
 
 func RegisterGoogle(clientID, clientSecret, callbackURL string) (err error) {
