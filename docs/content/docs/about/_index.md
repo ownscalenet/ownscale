@@ -5,9 +5,7 @@ weight: 10
 
 Ownscale is a self-hosted coordination server and web console for Tailscale
 clients. It is built on [Headscale](https://headscale.net), an open-source
-implementation of the Tailscale server. This documentation
-relies on the concepts introduced in the
-[Tailscale documentation](https://tailscale.com/docs).
+implementation of the Tailscale server.
 
 ## Features
 
@@ -15,6 +13,8 @@ relies on the concepts introduced in the
 Organizations are used for splitting users into groups. Each organization
 gets its own tailnet, backed by its own Headscale instance and subdomain.
 Users from one organization can only access resources from their organization.
+Deployments can also restrict the creation of new organizations so users
+are funneled into the existing ones.
 
 **Web console**\
 Manage devices, users, access control, DNS and auth keys from the browser.

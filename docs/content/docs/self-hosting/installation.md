@@ -64,6 +64,11 @@ It downloads the release's `compose.yaml`, `example.env` and `Makefile`, sets
 `OWNSCALE_VERSION` in `.env`, then pulls and restarts the stack. Compare
 `example.env` with your `.env` for new settings.
 
+Before replacing anything, it starts every organization with the new release
+on a copy of its data, while the running stack keeps serving. If one would
+not start, the upgrade stops and lists the organizations and why; the
+running version and its files stay as they are.
+
 ## Next steps
 
 - [Limitations]({{< relref "/docs/reference/limitations.md" >}}): what

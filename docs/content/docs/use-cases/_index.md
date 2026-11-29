@@ -12,4 +12,4 @@ weight: 50
 | Resolve `corp.example.com` from an internal DNS server | [Resolve internal domains]({{< relref "split-dns.md" >}}) |
 | Make a service on my device public | [Expose a service to the internet]({{< relref "funnels.md" >}}) |
 | Add servers, containers or CI runners without a browser | [Servers, containers and CI]({{< relref "servers.md" >}}) |
-| Give each team or client its own tailnet | [Separate tailnets]({{< relref "organizations.md" >}}) |
+| Host several organizations, or keep everyone in one | [Host organizations]({{< relref "organizations.md" >}}) |

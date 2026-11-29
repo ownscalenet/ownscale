@@ -63,6 +63,14 @@ so you rarely need these.
 
 Both run automatically on container start.
 
+## check
+
+| Command | Description |
+| --- | --- |
+| `make check` | Start every organization's Headscale with the pulled image on a copy of its data, and fail if one would not start. The running stack keeps serving. |
+
+`make upgrade` runs it before switching releases.
+
 ## restore
 
 | Command | Description |
