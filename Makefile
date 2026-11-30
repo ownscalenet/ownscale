@@ -51,14 +51,14 @@ linkcheck: docs ## Check the console and docs site don't link to a page/route th
 
 ##@ Dev stack
 
-.PHONY: dev-up purge load-cert devbox stress
+.PHONY: dev-up dev-dns purge load-cert devbox stress
 # Upserts into .env what compose.dev.yaml can't set, so plain `docker compose`
 # sees the same stack: COMPOSE_FILE, HOST_UID/HOST_GID, and a session secret
 # for compose.yaml's required check. The data dir is created first, or docker
 # creates it root-owned.
 BUILD ?=
 DETACH ?=
-dev-up: ## Start the dev stack at ownscale.test (BUILD=1 rebuilds, DETACH=1 backgrounds)
+dev-up: dev-dns ## Start the dev stack at ownscale.test (BUILD=1 rebuilds, DETACH=1 backgrounds)
 	@touch .env
 	@mkdir -p $(DATA_DIR)
 	@{ grep -vE '^(COMPOSE_FILE|HOST_UID|HOST_GID)=|^OWNSCALE_AUTH_SESSION_SECRET=$$' .env; \
@@ -68,6 +68,24 @@ dev-up: ## Start the dev stack at ownscale.test (BUILD=1 rebuilds, DETACH=1 back
 		grep -q '^OWNSCALE_AUTH_SESSION_SECRET=.' .env || echo OWNSCALE_AUTH_SESSION_SECRET=dev-session-secret; \
 	} > .env.tmp && cat .env.tmp > .env && rm .env.tmp
 	docker compose up $(if $(BUILD),--build) $(if $(DETACH),-d)
+
+# The dev stack listens on this machine, so its fixed names must resolve to a
+# loopback address. Org subdomains are random, so a missing wildcard only warns.
+dev-dns:
+	@command -v getent >/dev/null || { echo "getent not found, skipping the ownscale.test DNS check"; exit 0; }; \
+	bad=; \
+	for name in ownscale.test console.ownscale.test dex.ownscale.test; do \
+		ip=$$(getent hosts $$name | awk '{print $$1; exit}'); \
+		case "$$ip" in 127.*|::1) ;; *) bad="$$bad $$name($${ip:-unresolved})";; esac; \
+	done; \
+	if [ -n "$$bad" ]; then \
+		echo "These names must resolve to 127.0.0.1:$$bad"; \
+		echo "Add to /etc/hosts: 127.0.0.1 ownscale.test console.ownscale.test dex.ownscale.test"; \
+		echo "See e2e/README.md for the organization names the e2e suites need."; \
+		exit 1; \
+	fi; \
+	getent hosts dns-check-$$$$.ownscale.test >/dev/null || \
+		echo "warning: *.ownscale.test has no wildcard, so new organizations' login servers won't resolve until you map them"
 
 purge: ## Stop the dev stack and delete its data, keeping the local CA
 	docker compose down
