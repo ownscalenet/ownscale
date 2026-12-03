@@ -27,7 +27,7 @@ require (
 	golang.org/x/time v0.16.0
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.63.0
-	tailscale.com v1.107.0-pre
+	tailscale.com v1.105.0-pre.0.20261112091541-a2da5fbcaa53
 )
 
 replace github.com/juanfont/headscale => github.com/ownscalenet/headscale v0.29.8-1

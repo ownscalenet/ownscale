@@ -10,6 +10,10 @@ updates:
     groups:
       go:
         patterns: ["*"]
+    ignore:
+      # Must match the version headscale pins (see utils/versions_test.go);
+      # bump manually together with headscale and @tailscale/connect.
+      - dependency-name: "tailscale.com"
 
   - package-ecosystem: npm
     directories:
@@ -23,6 +27,10 @@ updates:
         # Bumps ship a prebuilt wasm that has been broken upstream before;
         # keep them in their own PR so CI's check:wasm gates them alone.
         exclude-patterns: ["@tailscale/connect"]
+    ignore:
+      # Must share tailscale.com's major.minor (see utils/versions_test.go);
+      # bump manually together with headscale.
+      - dependency-name: "@tailscale/connect"
 
   - package-ecosystem: docker
     directories:
