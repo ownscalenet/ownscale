@@ -19,31 +19,30 @@
 
 <p align="center">
   <a href="https://ownscale.net/docs/">User documentation</a> ·
-  <a href="https://ownscale.net/docs/self-hosting/installation/">Self-host</a>
-  <a href="https://ownscale.net">Try it on ownscale.net</a> ·
+  <a href="https://ownscale.net/docs/self-hosting/installation/">Self-host</a> ·
+  <a href="https://ownscale.net">Try it on ownscale.net</a>
 </p>
 
 ---
 
 ## What is Ownscale?
 
-Ownscale is built on Headscale and adds what you need to run it for more
-people:
+Ownscale is built on [Headscale](https://github.com/juanfont/headscale)
+and adds what you need to run it for more people:
 
-- **Many tailnets, one server.** Each organization gets its own tailnet,
+- **Many tailnets, one server:** Each organization gets its own tailnet,
   backed by its own Headscale instance, login server and subdomain.
-  Organizations are isolated from each other. Idle ones are put to sleep, so
-  a small server can host many of them.
-- **Web console.** Manage devices, users, invitations, access control, DNS,
+  Organizations are isolated from each other.
+- **Web console:** Manage devices, users, invitations, access control, DNS,
   pre-auth keys and funnels from the browser.
-- **Single sign-on and passkeys.** Sign in with any OpenID Connect provider,
+- **Single sign-on and passkeys:** Sign in with any OpenID Connect provider,
   Google, Microsoft, GitHub, or a passkey.
-- **Funnels.** Expose a service running on a device in your tailnet to the
+- **Funnels:** Expose a service running on a device in your tailnet to the
   public internet.
-- **Continuous backups.** Every database is replicated with
+- **Continuous backups:** Every database is replicated with
   [Litestream](https://litestream.io) to S3, Azure Blob Storage or a local
   path.
-- **Tailscale features.** MagicDNS, split DNS, subnet routers, exit nodes,
+- **Tailscale features:** MagicDNS, split DNS, subnet routers, exit nodes,
   tags, ACLs and grants, Tailscale SSH, Taildrop and HTTPS certificates.
 
 Your devices use the official Tailscale clients on Linux, macOS, Windows,
