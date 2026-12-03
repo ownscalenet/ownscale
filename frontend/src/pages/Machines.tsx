@@ -260,12 +260,12 @@ export default function Machines() {
               {...rawTextProps}
               type="text"
               placeholder="Search by name or IP…"
-              className="input input-bordered input-sm w-64"
+              className="input input-bordered input-sm w-full sm:w-64"
               value={qInput}
               onChange={(e) => setQInput(e.target.value)}
             />
             <select
-              className="select select-bordered select-sm"
+              className="select select-bordered select-sm w-full sm:w-auto"
               value={userFilter}
               onChange={(e) => updateFilter('user', e.target.value)}
             >
@@ -277,12 +277,12 @@ export default function Machines() {
               ))}
             </select>
             <select
-              className="select select-bordered select-sm"
+              className="select select-bordered select-sm w-full sm:w-auto"
               value={status}
               onChange={(e) => updateFilter('status', e.target.value)}
             >
               <option value="">Any status</option>
-              <option value="online">Online</option>
+              <option value="online">Connected</option>
               <option value="offline">Offline</option>
               <option value="expired">Expired</option>
             </select>
@@ -321,7 +321,9 @@ export default function Machines() {
                         <th className="whitespace-nowrap">Name</th>
                         <th className="whitespace-nowrap">Addresses</th>
                         <th className="whitespace-nowrap">Last seen</th>
-                        <th className="text-right whitespace-nowrap">Actions</th>
+                        <th className="text-right whitespace-nowrap sticky right-0 bg-base-100">
+                          Actions
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -533,7 +535,7 @@ function MachineRow({
           <span className="opacity-60">Never</span>
         )}
       </td>
-      <td className="text-right whitespace-nowrap">
+      <td className="text-right whitespace-nowrap sticky right-0 bg-base-100">
         {/* Headless UI renders the items in a portal next to the button, so the
             table's scroll container can't clip them. */}
         <Menu>

@@ -257,8 +257,8 @@ func (o *OrgService) SetDNSSettings(ctx context.Context, dns DNSConfig) (err err
 	return o.applyHeadscaleConfig(applyCtx, cfg, nil)
 }
 
-// validateDNSSettings rejects an empty base domain, invalid nameservers,
-// empty record names/values, and duplicate records.
+// validateDNSSettings rejects an empty base domain, invalid nameservers and
+// search domains, invalid or duplicate records.
 func validateDNSSettings(dns DNSConfig) error {
 	if strings.TrimSpace(dns.BaseDomain) == "" {
 		return NewInvalidConfigError("tailnet name must not be empty")
@@ -280,6 +280,12 @@ func validateDNSSettings(dns DNSConfig) error {
 		}
 	}
 
+	for _, d := range dns.SearchDomains {
+		if _, ok := parseDomain(d); !ok {
+			return NewInvalidConfigError(fmt.Sprintf("invalid search domain %q", d))
+		}
+	}
+
 	seen := make(map[[2]string]bool, len(dns.ExtraRecords))
 	for _, r := range dns.ExtraRecords {
 		if strings.TrimSpace(r.Name) == "" {
@@ -288,7 +294,13 @@ func validateDNSSettings(dns DNSConfig) error {
 		if strings.TrimSpace(r.Value) == "" {
 			return NewInvalidConfigError("DNS record value must not be empty for " + r.Name)
 		}
+		if _, ok := parseDomain(r.Name); !ok {
+			return NewInvalidConfigError(fmt.Sprintf("invalid DNS record name %q", r.Name))
+		}
 		typ := strings.ToUpper(r.Type)
+		if !validRecordValue(typ, r.Value) {
+			return NewInvalidConfigError(fmt.Sprintf("invalid %s record value %q for %s", typ, r.Value, r.Name))
+		}
 		key := [2]string{r.Name, typ}
 		if seen[key] {
 			return NewInvalidConfigError("duplicate DNS record " + r.Name + " of type " + typ)
@@ -297,6 +309,22 @@ func validateDNSSettings(dns DNSConfig) error {
 	}
 
 	return nil
+}
+
+// validRecordValue reports whether value suits a DNS record of type typ.
+func validRecordValue(typ, value string) bool {
+	switch typ {
+	case "A":
+		addr, err := netip.ParseAddr(value)
+		return err == nil && addr.Is4()
+	case "AAAA":
+		addr, err := netip.ParseAddr(value)
+		return err == nil && addr.Is6() && !addr.Is4In6()
+	case "CNAME":
+		_, ok := parseDomain(value)
+		return ok
+	}
+	return false
 }
 
 // validNameserver reports whether ns is a resolver headscale passes on to

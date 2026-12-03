@@ -39,6 +39,12 @@ test('adding and removing a nameserver, split DNS domain, DNS record, and search
       },
     )
 
+    // Adding it again is refused with a hint instead of being ignored.
+    await page.getByPlaceholder('1.1.1.1').fill(nameserver)
+    await page.getByRole('button', { name: 'Add' }).first().click()
+    await expect(page.getByText(`${nameserver} is already in the list.`)).toBeVisible()
+    await page.getByPlaceholder('1.1.1.1').clear()
+
     await retryUntil(
       page,
       async () => {
@@ -236,4 +242,28 @@ test('choosing DERP relays saves them without changing the DNS settings', async 
     const response = await page.request.put('/api/dns/derp', { data: before.derp })
     expect(response.ok()).toBeTruthy()
   }
+})
+
+test('invalid search domains and DNS records are rejected with a message', async ({ page }) => {
+  await page.goto('/dns')
+  await dnsPageLoaded(page)
+  const before = await (await page.request.get('/api/dns')).json()
+
+  await page.getByPlaceholder('internal.example.com').fill('bad domain!')
+  await page
+    .locator('.card', { hasText: 'Search Domains' })
+    .getByRole('button', { name: 'Add' })
+    .click()
+  await expect(page.getByText('invalid search domain "bad domain!"')).toBeVisible()
+
+  await page.getByPlaceholder('Name (e.g. server.example.com)').fill('host.example.com')
+  await page.getByPlaceholder('Value (e.g. 10.0.0.1)').fill('not-an-ip')
+  await page
+    .locator('.card', { hasText: 'DNS Records' })
+    .getByRole('button', { name: 'Add' })
+    .click()
+  await expect(page.getByText('invalid A record value "not-an-ip"')).toBeVisible()
+
+  const after = await (await page.request.get('/api/dns')).json()
+  expect(after.dns).toEqual(before.dns)
 })

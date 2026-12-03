@@ -41,11 +41,14 @@ export default function Funnel() {
 
   const selectedMachine = machines.find((m) => m.id === targetNodeId)
   const taken = routes.some((r) => r.label === label)
+  const badPort = targetPort !== '' && (Number(targetPort) < 1 || Number(targetPort) > 65535)
   const preview = taken
     ? `“${label}” is already in use.`
-    : label && selectedMachine && targetPort
-      ? `https://${label}${hostnameSuffix} → ${selectedMachine.givenName || selectedMachine.name}:${targetPort}`
-      : 'Pick a subdomain, a device and a port.'
+    : badPort
+      ? 'The port must be between 1 and 65535.'
+      : label && selectedMachine && targetPort
+        ? `https://${label}${hostnameSuffix} → ${selectedMachine.givenName || selectedMachine.name}:${targetPort}`
+        : 'Pick a subdomain, a device and a port.'
 
   const create = useMutation({
     mutationFn: createFunnelRoute,
@@ -69,7 +72,7 @@ export default function Funnel() {
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault()
     const port = Number(targetPort)
-    if (!label.trim() || !targetNodeId || !port || taken) return
+    if (!label.trim() || !targetNodeId || !port || badPort || taken) return
     create.mutate({ label: label.trim(), targetNodeId, targetPort: port })
   }
 
@@ -233,7 +236,7 @@ export default function Funnel() {
                 <button
                   type="submit"
                   className="btn btn-primary btn-sm"
-                  disabled={creating || !label.trim() || !targetNodeId || !targetPort}
+                  disabled={creating || !label.trim() || !targetNodeId || !targetPort || badPort}
                 >
                   <Plus className="size-3.5" aria-hidden="true" />
                   Create

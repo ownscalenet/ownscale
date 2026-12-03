@@ -24,12 +24,18 @@ export function PageHeader({
 }
 
 const statusStyles = {
-  online: { badge: 'badge-success badge-soft', marker: 'size-1.5 rounded-full bg-current' },
+  online: {
+    label: 'Connected',
+    badge: 'badge-success badge-soft',
+    marker: 'size-1.5 rounded-full bg-current',
+  },
   offline: {
+    label: 'Offline',
     badge: 'badge-outline text-base-content/60',
     marker: 'size-1.5 rounded-full border border-current',
   },
   expired: {
+    label: 'Expired',
     badge: 'badge-warning badge-soft',
     marker: 'size-1.5 rotate-45 bg-current',
   },
@@ -41,7 +47,7 @@ export function StatusBadge({ status }: { status: keyof typeof statusStyles }) {
   return (
     <span className={`badge badge-sm gap-1.5 ${st.badge}`}>
       <span className={st.marker} aria-hidden="true" />
-      {status[0].toUpperCase() + status.slice(1)}
+      {st.label}
     </span>
   )
 }

@@ -18,7 +18,7 @@ import Modal from '../components/Modal'
 import CopyButton, { CopyIcon } from '../components/CopyButton'
 import { downloadCsv, toCsv } from '../lib/csv'
 import { docPageURL } from '../lib/faq'
-import { ErrorAlert, PageHeader, PageSpinner } from '../components/ui'
+import { EmptyRow, ErrorAlert, PageHeader, PageSpinner } from '../components/ui'
 
 function roleLabel(role: string): string {
   return role
@@ -148,6 +148,7 @@ export default function Invitations() {
                 </tr>
               </thead>
               <tbody>
+                {invites.length === 0 && <EmptyRow colSpan={4}>No pending invites.</EmptyRow>}
                 {invites.map((i) => (
                   <tr key={i.id}>
                     <td>

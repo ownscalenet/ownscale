@@ -358,17 +358,35 @@ func TestRenameMachine(t *testing.T) {
 	}
 }
 
-func TestRenameMachineRejectsEmptyName(t *testing.T) {
-	h, queries := newTestHandlers(t)
-	user, client, _ := activeOrgUser(t, h, queries)
+func TestRenameMachineRejectsInvalidName(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{"empty", `{"name":""}`},
+		{"space and punctuation", `{"name":"Bad Name_!"}`},
+		{"leading hyphen", `{"name":"-name"}`},
+		{"too long", `{"name":"` + strings.Repeat("a", 64) + `"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, queries := newTestHandlers(t)
+			user, client, requests := activeOrgUser(t, h, queries)
+			before := len(*requests)
 
-	body := strings.NewReader(`{"name":""}`)
-	req := withPathValue(withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/rename", body), user), client), "id", "1")
-	rec := httptest.NewRecorder()
-	h.RenameMachine(rec, req)
+			req := withPathValue(withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/machines/1/rename", strings.NewReader(tt.body)), user), client), "id", "1")
+			rec := httptest.NewRecorder()
+			h.RenameMachine(rec, req)
 
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", rec.Code)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+			}
+			for _, r := range (*requests)[before:] {
+				if strings.Contains(r.URL.Path, "/rename/") {
+					t.Errorf("invalid name reached headscale: %s", r.URL.Path)
+				}
+			}
+		})
 	}
 }
 

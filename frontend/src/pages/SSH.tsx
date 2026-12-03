@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { IPN } from '@tailscale/connect'
 import { Link, useParams } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { TerminalSquare } from 'lucide-react'
 import {
   createSSHSession,
   deleteAuthKey,
   errorMessage,
+  listMachines,
   noteSSHLogout,
   type SSHSession,
 } from '../api'
@@ -83,6 +85,13 @@ export default function SSH() {
   const [progress, setProgress] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState<pendingSession | null>(null)
+  // Shares the devices page's cache, so a known device costs no request.
+  const machinesQuery = useQuery({
+    queryKey: ['machines', {}],
+    queryFn: ({ signal }) => listMachines({}, signal),
+  })
+  const unknownDevice =
+    machinesQuery.isSuccess && !machinesQuery.data.machines.some((m) => m.id === id)
   const termRef = useRef<HTMLDivElement>(null)
   const cleanupRef = useRef<(() => void)[]>([])
   const startedRef = useRef(false)
@@ -249,7 +258,9 @@ export default function SSH() {
         </p>
       )}
 
-      {phase === 'form' && (
+      {phase === 'form' && unknownDevice && <ErrorAlert error="Device not found" inline />}
+
+      {phase === 'form' && !unknownDevice && (
         <form onSubmit={connect} className="flex flex-wrap items-end gap-3">
           <label className="form-control">
             <span className="label-text text-sm">Username on the device</span>

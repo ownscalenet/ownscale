@@ -32,6 +32,15 @@ test('creating and revoking an invite link', async ({ page }) => {
   await expect(row).toBeHidden()
 })
 
+test('the invitations table says so when there are no invites', async ({ page }) => {
+  const listed = await page.request.get('/api/invites')
+  const { invites } = (await listed.json()) as { invites: { id: string }[] }
+  for (const { id } of invites) await page.request.delete(`/api/invites/${id}`)
+
+  await page.goto('/invitations')
+  await expect(page.getByText('No pending invites.')).toBeVisible()
+})
+
 test('pasting multiple names creates one invite per name', async ({ page }) => {
   await page.goto('/invitations')
   await page.getByRole('button', { name: 'Invite member' }).click()

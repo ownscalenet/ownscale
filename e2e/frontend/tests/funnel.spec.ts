@@ -14,6 +14,13 @@ import { registerRealMachine, teardownRealMachine, type RealMachine } from './su
 
 let machine: RealMachine
 
+test('a port outside 1-65535 is flagged and blocks creating the route', async ({ page }) => {
+  await page.goto('/funnels')
+  await page.locator('#funnel-port').fill('99999')
+  await expect(page.getByText('The port must be between 1 and 65535.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Create' })).toBeDisabled()
+})
+
 test('creating and deleting a funnel route', async ({ page, account }) => {
   test.setTimeout(120_000)
   machine = await registerRealMachine(page, account.org)

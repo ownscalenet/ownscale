@@ -15,6 +15,7 @@ import (
 	"github.com/ownscalenet/ownscale/funnelproxy"
 	"github.com/ownscalenet/ownscale/hscl"
 	"github.com/tailscale/hujson"
+	"tailscale.com/util/dnsname"
 )
 
 // matchesFilters reports whether m satisfies the optional q (case
@@ -231,6 +232,11 @@ func (h *Handlers) RenameMachine(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.TrimSpace(req.Name) == "" {
 		h.writeError(w, http.StatusBadRequest, "name is required")
+		return
+	}
+	// Headscale lowercases the name and rejects anything but a DNS label.
+	if err := dnsname.ValidLabel(strings.ToLower(req.Name)); err != nil {
+		h.writeError(w, http.StatusBadRequest, "invalid device name: "+err.Error())
 		return
 	}
 	if err := client.RenameNode(r.Context(), id, req.Name); err != nil {

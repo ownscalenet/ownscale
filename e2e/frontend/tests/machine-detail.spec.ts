@@ -39,8 +39,24 @@ test('a device page opens from the list by IPv4 and shows its details', async ({
     await page.getByRole('button', { name: 'Disable expiry' }).click()
     await expect(page.getByText('Never expires')).toBeVisible()
 
+    // Headscale only takes DNS labels; its refusal is shown, not a server error.
+    await page.getByRole('button', { name: 'Edit device name' }).click()
+    const renameDialog = page.getByRole('dialog')
+    await renameDialog.getByRole('textbox').fill('Bad Name_!')
+    await renameDialog.getByRole('button', { name: 'Rename' }).click()
+    await expect(page.getByText('invalid device name')).toBeVisible()
+    await renameDialog.getByRole('button', { name: 'Cancel' }).click()
+
     await page.goto('/devices/100.64.255.255')
     await expect(page.getByText('Device not found')).toBeVisible()
+    await page.goto('/devices/999999/ssh')
+    await expect(page.getByText('Device not found')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Connect' })).toHaveCount(0)
+
+    // On a phone the table scrolls, but Actions stays reachable.
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(`/devices?q=${machine.hostname}`)
+    await expect(page.getByRole('button', { name: 'Actions' })).toBeInViewport()
   } finally {
     await teardownRealMachine(machine)
   }

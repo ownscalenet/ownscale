@@ -35,10 +35,15 @@ function ListEditor({
   onChange: (items: string[]) => void
 }) {
   const [value, setValue] = useState('')
+  const [duplicate, setDuplicate] = useState(false)
 
   const add = () => {
     const v = value.trim()
-    if (!v || items.includes(v)) return
+    if (!v) return
+    if (items.includes(v)) {
+      setDuplicate(true)
+      return
+    }
     onChange([...items, v])
     setValue('')
   }
@@ -73,7 +78,10 @@ function ListEditor({
             className="input input-bordered input-sm flex-1"
             placeholder={placeholder}
             value={value}
-            onChange={(e) => setValue(e.target.value)}
+            onChange={(e) => {
+              setValue(e.target.value)
+              setDuplicate(false)
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault()
@@ -86,6 +94,11 @@ function ListEditor({
             Add
           </button>
         </div>
+      )}
+      {duplicate && (
+        <p className="text-sm text-error mt-1" role="alert">
+          {value.trim()} is already in the list.
+        </p>
       )}
     </div>
   )
