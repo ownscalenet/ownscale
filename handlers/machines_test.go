@@ -779,6 +779,33 @@ func TestRegisterMachine(t *testing.T) {
 	}
 }
 
+func TestMissingDeviceIsNotFound(t *testing.T) {
+	h, o := newRealOrgTestHandlers(t)
+	owner := o.createMember(t, h, RoleOwner, "oidc", "owner@example.com", true)
+
+	tests := []struct {
+		name    string
+		handler http.HandlerFunc
+		body    string
+	}{
+		{"rename", h.RenameMachine, `{"name":"new-name"}`},
+		{"routes", h.SetMachineRoutes, `{"routes":[]}`},
+		{"expire", h.ExpireMachine, `{"mode":"now"}`},
+		{"delete", h.DeleteMachine, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tt.body))
+			req = withPathValue(withHeadscaleClient(withTestUser(req, owner), o.client), "id", "999")
+			rec := httptest.NewRecorder()
+			tt.handler(rec, req)
+			if rec.Code != http.StatusNotFound {
+				t.Errorf("status = %d, want 404: %s", rec.Code, rec.Body)
+			}
+		})
+	}
+}
+
 func TestWithoutFunnelUser(t *testing.T) {
 	users := []hscl.User{
 		{ID: "1", Name: "alice"},

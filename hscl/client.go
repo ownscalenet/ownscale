@@ -121,8 +121,8 @@ func NewUnix(socketPath string) *Client {
 	return &Client{api: api, apiV2: apiV2}
 }
 
-// ErrNotFound is returned by lookups for an object this organization's
-// headscale instance doesn't have.
+// ErrNotFound is returned for an object this organization's headscale
+// instance doesn't have.
 var ErrNotFound = errors.New("not found")
 
 // response is what every generated XxxWithResponse call returns, with T the
@@ -151,10 +151,11 @@ func result[T any, R response[T]](resp R, err error) (*T, error) {
 	if resp.StatusCode() == http.StatusOK {
 		msgs = append(msgs, "response has no JSON body")
 	}
-	if len(msgs) == 0 {
-		return nil, fmt.Errorf("headscale: %s", resp.Status())
+	msg := strings.Join(append([]string{"headscale", resp.Status()}, msgs...), ": ")
+	if resp.StatusCode() == http.StatusNotFound {
+		return nil, fmt.Errorf("%s: %w", msg, ErrNotFound)
 	}
-	return nil, fmt.Errorf("headscale: %s: %s", resp.Status(), strings.Join(msgs, ": "))
+	return nil, errors.New(msg)
 }
 
 // convert applies f to each element of in.
@@ -183,14 +184,7 @@ func (c *Client) ListNodes(ctx context.Context) (_ []Node, err error) {
 func (c *Client) GetNode(ctx context.Context, nodeID string) (_ Node, err error) {
 	defer derrors.Wrap(&err, "c.GetNode(%q)", nodeID)
 
-	resp, err := c.api.GetNodeWithResponse(ctx, nodeID)
-	if err != nil {
-		return Node{}, err
-	}
-	if resp.StatusCode() == http.StatusNotFound {
-		return Node{}, ErrNotFound
-	}
-	out, err := result[clientv1.NodeOutputBody](resp, nil)
+	out, err := result(c.api.GetNodeWithResponse(ctx, nodeID))
 	if err != nil {
 		return Node{}, err
 	}

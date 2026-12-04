@@ -167,6 +167,7 @@ export default function CreateAuthKeyDialog({
               <input
                 type="number"
                 min={1}
+                max={36500}
                 className="input input-bordered w-full"
                 value={expiryDays}
                 onChange={(e) => setExpiryDays(Number(e.target.value))}

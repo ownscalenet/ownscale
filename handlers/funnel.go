@@ -3,6 +3,7 @@ package handlers
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -18,11 +19,18 @@ import (
 // funnelLabelRe matches a valid funnel-route label: alphanumeric only, no
 // hyphens or dots. The label and org subdomain are joined by "-" into the
 // single-DNS-label public funnel hostname "<label>-<org-subdomain>.<funnel domain>".
-var funnelLabelRe = regexp.MustCompile(`^[a-z0-9]{1,63}$`)
+var funnelLabelRe = regexp.MustCompile(`^[a-z0-9]+$`)
 
-func validateFunnelLabel(label string) string {
+// maxDNSLabelLen is the longest a single label of a hostname may be.
+const maxDNSLabelLen = 63
+
+func validateFunnelLabel(label, subdomain string) string {
 	if !funnelLabelRe.MatchString(label) {
 		return "label must contain only lowercase letters and digits"
+	}
+	// The label shares its DNS label with "-<subdomain>".
+	if maxLen := maxDNSLabelLen - len("-"+subdomain); len(label) > maxLen {
+		return fmt.Sprintf("label must be at most %d characters", maxLen)
 	}
 	return ""
 }
@@ -136,7 +144,7 @@ func (h *Handlers) CreateFunnelRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Label = strings.ToLower(strings.TrimSpace(req.Label))
-	if msg := validateFunnelLabel(req.Label); msg != "" {
+	if msg := validateFunnelLabel(req.Label, org.Subdomain); msg != "" {
 		h.writeError(w, http.StatusBadRequest, msg)
 		return
 	}

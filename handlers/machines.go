@@ -218,6 +218,15 @@ func (h *Handlers) decodeJSONBodyOptional(r *http.Request, v any) error {
 	return err
 }
 
+// deviceError writes the response for a failed operation on a device.
+func (h *Handlers) deviceError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, hscl.ErrNotFound) {
+		h.writeError(w, http.StatusNotFound, "device not found")
+		return
+	}
+	h.serverError(w, r, err)
+}
+
 // RenameMachine handles POST /api/machines/{id}/rename.
 func (h *Handlers) RenameMachine(w http.ResponseWriter, r *http.Request) {
 	client, id := h.machineIDAndClient(r)
@@ -240,7 +249,7 @@ func (h *Handlers) RenameMachine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := client.RenameNode(r.Context(), id, req.Name); err != nil {
-		h.serverError(w, r, err)
+		h.deviceError(w, r, err)
 		return
 	}
 	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -395,7 +404,7 @@ func (h *Handlers) SetMachineRoutes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := client.SetApprovedRoutes(r.Context(), id, req.Routes); err != nil {
-		h.serverError(w, r, err)
+		h.deviceError(w, r, err)
 		return
 	}
 	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -433,12 +442,8 @@ func (h *Handlers) ExpireMachine(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, http.StatusBadRequest, "mode must be now, disable or enable")
 		return
 	}
-	if errors.Is(err, hscl.ErrNotFound) {
-		h.writeError(w, http.StatusNotFound, "device not found")
-		return
-	}
 	if err != nil {
-		h.serverError(w, r, err)
+		h.deviceError(w, r, err)
 		return
 	}
 	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -470,7 +475,7 @@ func (h *Handlers) DeleteMachine(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := client.DeleteNode(r.Context(), id); err != nil {
-		h.serverError(w, r, err)
+		h.deviceError(w, r, err)
 		return
 	}
 	if isFunnelMachine {

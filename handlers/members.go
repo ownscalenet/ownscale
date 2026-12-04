@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 
 	"github.com/ownscalenet/ownscale/auth"
@@ -79,8 +81,12 @@ func (h *Handlers) ListMembers(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) targetMember(w http.ResponseWriter, r *http.Request, orgID string) (target sqlcgen.User, ok bool) {
 	id := r.PathValue("id")
 	target, err := h.queries.GetUserByID(r.Context(), id)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		h.writeError(w, http.StatusNotFound, "member not found")
+		return sqlcgen.User{}, false
+	}
+	if err != nil {
+		h.serverError(w, r, err)
 		return sqlcgen.User{}, false
 	}
 	if target.OrganizationID != orgID {
@@ -239,13 +245,26 @@ func (h *Handlers) TransferOwnership(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, http.StatusBadRequest, "you already own this organization")
 		return
 	}
-	if err := h.queries.UpdateUserRole(r.Context(), sqlcgen.UpdateUserRoleParams{Role: RoleOwner, ID: target.ID}); err != nil {
-		h.serverError(w, r, err)
-		return
-	}
-	if err := h.queries.UpdateUserRole(r.Context(), sqlcgen.UpdateUserRoleParams{Role: RoleAdmin, ID: caller.ID}); err != nil {
+	if err := h.swapOwner(r.Context(), caller.ID, target.ID); err != nil {
 		h.serverError(w, r, err)
 		return
 	}
 	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// swapOwner makes newOwnerID the owner and ownerID an admin, both or
+// neither.
+func (h *Handlers) swapOwner(ctx context.Context, ownerID, newOwnerID string) error {
+	q, commit, rollback, err := h.queries.StartTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer rollback()
+	if err := q.UpdateUserRole(ctx, sqlcgen.UpdateUserRoleParams{Role: RoleOwner, ID: newOwnerID}); err != nil {
+		return err
+	}
+	if err := q.UpdateUserRole(ctx, sqlcgen.UpdateUserRoleParams{Role: RoleAdmin, ID: ownerID}); err != nil {
+		return err
+	}
+	return commit()
 }

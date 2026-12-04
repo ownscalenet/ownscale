@@ -33,6 +33,8 @@ export default function Funnel() {
   const machines = machinesQuery.data?.machines ?? []
   const loading = routesQuery.isPending || machinesQuery.isPending
   const hostnameSuffix = routesQuery.data?.hostnameSuffix ?? ''
+  // The label shares a DNS label, at most 63 characters, with "-<org>".
+  const maxLabelLength = 63 - hostnameSuffix.split('.')[0].length
   const reload = () => queryClient.invalidateQueries({ queryKey: ['funnel'] })
 
   const [label, setLabel] = useState('')
@@ -194,6 +196,7 @@ export default function Funnel() {
                       type="text"
                       className="grow min-w-0"
                       placeholder="status"
+                      maxLength={maxLabelLength}
                       value={label}
                       onChange={(e) =>
                         setLabel(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))

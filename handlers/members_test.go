@@ -326,6 +326,40 @@ func TestTransferOwnership(t *testing.T) {
 	}
 }
 
+func TestDatabaseErrorIsNotNotFound(t *testing.T) {
+	tests := []struct {
+		name    string
+		table   string
+		handler func(*Handlers) http.HandlerFunc
+	}{
+		{"member lookup", "users", func(h *Handlers) http.HandlerFunc { return h.UpdateMemberRole }},
+		{"invite delete", "invites", func(h *Handlers) http.HandlerFunc { return h.DeleteInvite }},
+		{"invite preview", "invites", func(h *Handlers) http.HandlerFunc { return h.GetInvitePreview }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, _ := newTestHandlers(t)
+			pool, queries := dbtest.New(t)
+			h.queries = queries
+			org := insertOrg(t, queries, "acme")
+			owner := dbtest.CreateUser(t, queries.Queries, org.ID, RoleOwner)
+			// Makes every query on the table fail.
+			if _, err := pool.Exec("ALTER TABLE " + tt.table + " RENAME TO gone"); err != nil {
+				t.Fatalf("rename table: %v", err)
+			}
+
+			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"role":"admin"}`))
+			req = withPathValue(withTestUser(req, owner), "id", "some-id")
+			req.SetPathValue("token", "some-token")
+			rec := httptest.NewRecorder()
+			tt.handler(h)(rec, req)
+			if rec.Code != http.StatusInternalServerError {
+				t.Errorf("status = %d, want 500: %s", rec.Code, rec.Body)
+			}
+		})
+	}
+}
+
 func TestTransferOwnershipRequiresOwner(t *testing.T) {
 	h, _, users := newOrgTestHandlers(t, RoleAdmin, RoleMember)
 	admin, target := users[0], users[1]

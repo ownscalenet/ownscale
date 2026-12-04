@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"time"
 
@@ -143,8 +144,12 @@ func (h *Handlers) DeleteInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	inv, err := h.queries.GetInvite(r.Context(), id)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		h.writeError(w, http.StatusNotFound, "invite not found")
+		return
+	}
+	if err != nil {
+		h.serverError(w, r, err)
 		return
 	}
 	if inv.OrganizationID != org.ID {
@@ -165,8 +170,12 @@ func (h *Handlers) DeleteInvite(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) GetInvitePreview(w http.ResponseWriter, r *http.Request) {
 	token := r.PathValue("token")
 	inv, err := h.queries.GetInviteByToken(r.Context(), token)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		h.writeError(w, http.StatusNotFound, "invite not found")
+		return
+	}
+	if err != nil {
+		h.serverError(w, r, err)
 		return
 	}
 	org, err := h.queries.GetOrganization(r.Context(), inv.OrganizationID)

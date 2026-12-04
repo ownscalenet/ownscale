@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -49,6 +50,10 @@ func (h *Handlers) ListAuthKeys(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// maxExpiryDays keeps a key's lifetime far from overflowing time.Duration,
+// which would put the expiration in the past.
+const maxExpiryDays = 36500
+
 // CreateAuthKey handles POST /api/auth-keys. The request body must set
 // either memberId (the member owning the key) or a non-empty aclTags (for
 // a "tag only" key with no owning user). Members may only create untagged
@@ -71,8 +76,8 @@ func (h *Handlers) CreateAuthKey(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, http.StatusBadRequest, "either memberId or aclTags is required")
 		return
 	}
-	if req.ExpiryDays < 1 {
-		h.writeError(w, http.StatusBadRequest, "expiryDays must be at least 1")
+	if req.ExpiryDays < 1 || req.ExpiryDays > maxExpiryDays {
+		h.writeError(w, http.StatusBadRequest, fmt.Sprintf("expiryDays must be between 1 and %d", maxExpiryDays))
 		return
 	}
 	if caller, _ := auth.UserFromContext(r.Context()); caller == nil || !isManager(caller.Role) {

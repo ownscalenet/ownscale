@@ -28,6 +28,25 @@ func TestCreateFunnelRouteRequiresManager(t *testing.T) {
 	}
 }
 
+func TestValidateFunnelLabelLength(t *testing.T) {
+	tests := []struct {
+		name   string
+		length int
+		wantOK bool
+	}{
+		{"fills the DNS label", 58, true},
+		{"overflows the DNS label", 59, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			msg := validateFunnelLabel(strings.Repeat("a", tt.length), "acme")
+			if (msg == "") != tt.wantOK {
+				t.Errorf("validateFunnelLabel(%d chars) = %q, want ok = %v", tt.length, msg, tt.wantOK)
+			}
+		})
+	}
+}
+
 func TestCreateFunnelRouteValidation(t *testing.T) {
 	h, org, users := newOrgTestHandlers(t, RoleOwner)
 	owner := users[0]
