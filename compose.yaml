@@ -114,6 +114,7 @@ services:
       RFC2136_KEY_NAME: ${RFC2136_KEY_NAME:-}
       RFC2136_KEY_ALG: ${RFC2136_KEY_ALG:-}
       RFC2136_KEY: ${RFC2136_KEY:-}
+    restart: unless-stopped
     ports:
       - "${CADDY_LISTEN_IP:-0.0.0.0}:80:80"
       - "${CADDY_LISTEN_IP:-0.0.0.0}:443:443"
