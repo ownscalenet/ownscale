@@ -3,7 +3,7 @@ module github.com/ownscalenet/ownscale
 go 1.27.4
 
 require (
-	github.com/benbjohnson/litestream v0.5.18
+	github.com/benbjohnson/litestream v0.5.19
 	github.com/caarlos0/env/v11 v11.4.2
 	github.com/creachadair/jrpc2 v1.3.6
 	github.com/descope/virtualwebauthn v1.0.5
