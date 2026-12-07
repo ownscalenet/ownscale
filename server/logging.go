@@ -27,7 +27,13 @@ func loggingMiddleware(logger *slog.Logger, kind hostKind, next http.Handler) ht
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 
 		next.ServeHTTP(rec, r)
-		countResponse(kind, rec.status)
+		host := kind.String()
+		// The console's pages, JS and CSS come from the "/" pattern; everything
+		// else is its API. The console's ServeMux sets r.Pattern on this request.
+		if kind == hostConsole && r.Pattern != "/" {
+			host = "api"
+		}
+		countResponse(host, rec.status)
 
 		logger.Info("http request",
 			"method", r.Method,

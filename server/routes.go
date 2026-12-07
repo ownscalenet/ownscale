@@ -139,7 +139,7 @@ func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.Han
 			// don't dial again.
 			if err := h.AllowClient(r.Context(), route.subdomain); err != nil {
 				http.Error(w, err.Error(), http.StatusTooManyRequests)
-				countResponse(hostOrg, http.StatusTooManyRequests)
+				countResponse(hostOrg.String(), http.StatusTooManyRequests)
 				return
 			}
 			// Headscale's own responses; orgProxy logs at debug level.

@@ -14,6 +14,6 @@ var httpResponses = promauto.NewCounterVec(prometheus.CounterOpts{
 	Help: "HTTP responses, by what the request's host routes to and status code.",
 }, []string{"host", "code"})
 
-func countResponse(kind hostKind, status int) {
-	httpResponses.WithLabelValues(kind.String(), strconv.Itoa(status)).Inc()
+func countResponse(host string, status int) {
+	httpResponses.WithLabelValues(host, strconv.Itoa(status)).Inc()
 }

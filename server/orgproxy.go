@@ -65,7 +65,7 @@ func (s *orgProxy) serve(w http.ResponseWriter, r *http.Request, subdomain strin
 		w.WriteHeader(http.StatusBadGateway)
 	}
 	proxy.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), subdomainKey{}, subdomain)))
-	countResponse(hostOrg, rec.status)
+	countResponse(hostOrg.String(), rec.status)
 
 	// For an upgraded connection (devices' control connections), this logs
 	// once the connection ends, so duration is how long it stayed open.
