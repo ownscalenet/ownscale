@@ -26,3 +26,8 @@ Current limitations are:
 - funnel requests bigger than 32MiB will not get served
 - getting TLS certificates for a device, by using `tailscale cert` and
 `tailscale serve` is limited to 10 certificates per week
+
+Ownscale avoids collecting data: we don't store passwords, passkeys let you
+use the service without an email address, however, some meta-data about your
+network is collected. For what ownscale.net stores about you, see
+[Privacy]({{< relref "/docs/security.md#privacy" >}}).

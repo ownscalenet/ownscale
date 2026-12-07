@@ -22,6 +22,22 @@ each other directly.
 ## Data
 
 Everything lives in SQLite databases under `OWNSCALE_DATA_DIR`: one for
-Ownscale, one per organization. With `OWNSCALE_BACKUP_*` set, each is
-replicated continuously to S3, Azure Blob Storage or a local path. See
+Ownscale and one per organization. With `OWNSCALE_BACKUP_*` set, each is
+replicated continuously to a remote location (like S3, Azure Blob Storage,
+or an FTP server). See
 [`osa restore`]({{< relref "/docs/reference/osa-cli.md#restore" >}}).
+
+### What isn't in the database
+
+A few things are kept elsewhere, so a backup doesn't cover them:
+
+| Data | Where | If lost |
+| --- | --- | --- |
+| Login in progress: passkey ceremonies, and OpenID Connect requests, codes and tokens issued by Ownscale's OIDC provider | Memory | Lost on every restart. Users in the middle of signing in must start over, and apps that signed in with Ownscale's OIDC provider are signed out when their refresh token stops working. |
+| OIDC provider signing key (`oidc_signing_key.pem`) | `OWNSCALE_DATA_DIR` | A new key is generated. Tokens signed with the old key stop being valid, so apps using the OIDC provider must sign in again. |
+| Funnel node state (`<org>/funnel-tsnet`) | `OWNSCALE_DATA_DIR` | The organization's funnel node joins its tailnet as a new device. Funnels work again after the first request, and the old device entry can be deleted. |
+| TLS certificates | Caddy's `caddy-data` volume | Caddy requests new ones, which counts against the Let's Encrypt rate limits. |
+
+Back up `OWNSCALE_DATA_DIR` and `caddy-data` along with the replicated
+databases if you want to avoid these. Each organization's Headscale noise key
+is in the database, so devices keep working after a restore.
