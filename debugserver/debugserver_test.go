@@ -20,6 +20,7 @@ func TestHandler(t *testing.T) {
 		{http.MethodPost, "/debug/gc", http.StatusOK, true},
 		{http.MethodGet, "/debug/gc", http.StatusMethodNotAllowed, false},
 		{http.MethodGet, "/debug/pprof/goroutine?debug=1", http.StatusOK, false},
+		{http.MethodGet, "/metrics", http.StatusOK, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {

@@ -1,5 +1,5 @@
-// Package debugserver exposes pprof and runtime memory stats for diagnosing
-// memory usage. It must only be bound to a loopback address.
+// Package debugserver exposes pprof, runtime memory stats and Prometheus
+// metrics. It must only be bound to a loopback address.
 package debugserver
 
 import (
@@ -11,6 +11,8 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 // Handler returns the debug HTTP handler.
@@ -22,6 +24,7 @@ func Handler() http.Handler {
 	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
 	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
 	mux.HandleFunc("GET /debug/mem", memHandler)
+	mux.Handle("GET /metrics", promhttp.Handler())
 	mux.HandleFunc("POST /debug/gc", func(w http.ResponseWriter, r *http.Request) {
 		debug.FreeOSMemory()
 		memHandler(w, r)

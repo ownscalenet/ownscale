@@ -14,7 +14,7 @@ grouped as:
   domain](/docs/self-hosting/content-domain/), organization
   limits, login providers and backups.
 - **Optional**: settings whose defaults suit most installations, such as
-  funnel limits, the DERP map and logging.
+  funnel limits, the DERP map, logging and metrics.
 
 The [install script]({{< relref "/docs/self-hosting/installation.md#install-script" >}})
 copies `example.env` to `.env` and fills in the required settings. After
@@ -22,3 +22,13 @@ changing `.env`, apply it with `make up`.
 
 When upgrading, compare the new release's `example.env` with your `.env` for
 new settings.
+
+## Metrics
+
+Ownscale keeps Prometheus metrics for its HTTP responses
+(`ownscale_http_responses_total`, by host type and status code) and for
+Headscale. Nothing is sent anywhere unless you configure it:
+
+- `OWNSCALE_DEBUG_ADDR` serves them at `/metrics` on a loopback address.
+- `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS` push them
+  every minute over OTLP/HTTP, to any OpenTelemetry backend.

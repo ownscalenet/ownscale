@@ -21,6 +21,7 @@ import (
 	"github.com/ownscalenet/ownscale/debugserver"
 	"github.com/ownscalenet/ownscale/handlers"
 	"github.com/ownscalenet/ownscale/logging"
+	"github.com/ownscalenet/ownscale/metrics"
 	"github.com/ownscalenet/ownscale/orgs"
 	"github.com/ownscalenet/ownscale/server"
 	"github.com/ownscalenet/ownscale/tlsask"
@@ -144,6 +145,18 @@ func run() error {
 			_ = http.Serve(dln, debugserver.Handler())
 		}()
 	}
+
+	stopMetrics, err := metrics.Start(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := stopMetrics(ctx); err != nil {
+			logger.Error("stop metrics", "error", err)
+		}
+	}()
 
 	if cfg.TLSAskAddr != "" {
 		aln, err := net.Listen("tcp", cfg.TLSAskAddr)

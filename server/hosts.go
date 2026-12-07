@@ -22,6 +22,26 @@ const (
 	hostNotFound
 )
 
+func (k hostKind) String() string {
+	switch k {
+	case hostConsole:
+		return "console"
+	case hostOrg:
+		return "org"
+	case hostFunnel:
+		return "funnel"
+	case hostDocs:
+		return "docs"
+	case hostLanding:
+		return "landing"
+	case hostWWW:
+		return "www"
+	case hostNotFound:
+		return "notfound"
+	}
+	return "unknown"
+}
+
 // hostRoute is the result of classifyHost. subdomain is set for hostOrg and
 // hostFunnel, label for hostFunnel.
 type hostRoute struct {

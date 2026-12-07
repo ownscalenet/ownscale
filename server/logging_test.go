@@ -16,7 +16,7 @@ func TestLoggingMiddleware(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 	})
-	mw := loggingMiddleware(logger, next)
+	mw := loggingMiddleware(logger, hostConsole, next)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/organizations", nil)
 	rec := httptest.NewRecorder()
@@ -48,7 +48,7 @@ func TestLoggingMiddlewareDefaultStatusOK(t *testing.T) {
 		// Never calls WriteHeader explicitly.
 		_, _ = w.Write([]byte("ok"))
 	})
-	mw := loggingMiddleware(logger, next)
+	mw := loggingMiddleware(logger, hostConsole, next)
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	rec := httptest.NewRecorder()

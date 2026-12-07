@@ -139,6 +139,7 @@ func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.Han
 			// don't dial again.
 			if err := h.AllowClient(r.Context(), route.subdomain); err != nil {
 				http.Error(w, err.Error(), http.StatusTooManyRequests)
+				countResponse(hostOrg, http.StatusTooManyRequests)
 				return
 			}
 			// Headscale's own responses; orgProxy logs at debug level.
@@ -174,6 +175,6 @@ func NewMux(h *handlers.Handlers, requireAuthAPI func(http.HandlerFunc) http.Han
 				next = hstsMiddleware(next)
 			}
 		}
-		loggingMiddleware(logger, securityHeadersMiddleware(next)).ServeHTTP(w, r)
+		loggingMiddleware(logger, route.kind, securityHeadersMiddleware(next)).ServeHTTP(w, r)
 	})
 }
