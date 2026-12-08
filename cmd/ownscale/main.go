@@ -65,6 +65,19 @@ func run() error {
 
 	ctx := context.Background()
 
+	// Deferred first so the records of every later cleanup are sent too.
+	logger, stopLogs, err := logging.StartOTLP(ctx, logger)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := stopLogs(ctx); err != nil {
+			logger.Error("stop log export", "error", err)
+		}
+	}()
+
 	unlock, err := orgs.LockDataDir(cfg.DataDir)
 	if err != nil {
 		return err

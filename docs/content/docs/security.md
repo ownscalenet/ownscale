@@ -128,6 +128,8 @@ addresses. The [privacy section](#privacy) has the details.
 - Let's Encrypt, for certificates. Names of device certificates appear in
   public Certificate Transparency logs.
 - The hosting providers the server runs on and backs up to.
+- Grafana Cloud, which receives the server's metrics and logs, including IP
+  addresses.
 {{% /details %}}
 
 {{% details title="Has Ownscale been audited or certified?" closed="true" %}}
