@@ -9,7 +9,6 @@ include deploy.mk
 ifndef OSA_MODE
 
 DEVBOX_IMAGE := ownscale-devbox:latest
-GHCR_IMAGE := ghcr.io/ownscalenet/ownscale
 
 # Containers run as the host user.
 export HOST_UID := $(shell id -u)
@@ -233,28 +232,5 @@ e2e-remote: ## Run the suites against REMOTE_BASE_DOMAIN
 e2e-remote-serve: ## Run the serve suite against REMOTE_BASE_DOMAIN
 	mkdir -p bin/connectivity-work
 	$(REMOTE_E2E_ENV) $(CONNECTIVITY_ENV) npm --prefix e2e/frontend run test:serve
-
-##@ Remote host
-
-.PHONY: deploy-local
-DEPLOY_HOST ?= beastbb
-
-# Releases are deployed on the host with `make upgrade TAG=...`. Here nothing
-# is pushed to ghcr; the images are streamed over ssh, gzipped since the upload
-# is the bottleneck. The host keeps its own .env; etc/ is baked into the Caddy
-# image.
-deploy-local: frontend docs ## Build images from the working tree and run them on DEPLOY_HOST
-	docker build --platform linux/amd64 --build-arg VERSION=$(BUILD_VERSION) \
-		-t $(GHCR_IMAGE):$(BUILD_VERSION) .
-	docker build --platform linux/amd64 --build-arg VERSION=$(BUILD_VERSION) \
-		-t $(GHCR_IMAGE)-caddy:$(BUILD_VERSION) -f etc/caddy/Dockerfile .
-	docker save $(GHCR_IMAGE):$(BUILD_VERSION) $(GHCR_IMAGE)-caddy:$(BUILD_VERSION) | gzip | ssh $(DEPLOY_HOST) docker load
-	ssh $(DEPLOY_HOST) mkdir -p ownscale
-	scp compose.yaml $(DEPLOY_HOST):ownscale/
-	scp deploy.mk $(DEPLOY_HOST):ownscale/Makefile
-	ssh $(DEPLOY_HOST) 'cd ownscale && touch .env && sed -i "/^OWNSCALE_VERSION=/d" .env && \
-		echo OWNSCALE_VERSION=$(BUILD_VERSION) >> .env && \
-		{ grep -q "^COMPOSE_PROFILES=" .env || echo COMPOSE_PROFILES=caddy >> .env; } && \
-		docker compose up -d --pull never'
 
 endif
