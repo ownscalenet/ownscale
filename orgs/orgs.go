@@ -338,6 +338,9 @@ var (
 	// would exceed config.Config.MaxAwakeOrgs and every awake one is in use.
 	ErrAtCapacity = fmt.Errorf("%w: too many organizations awake", ErrNotRunning)
 
+	// ErrUnknownOrg is returned for a subdomain no organization has.
+	ErrUnknownOrg = fmt.Errorf("%w: no such organization", ErrNotRunning)
+
 	errClosed = fmt.Errorf("%w: shutting down", ErrNotRunning)
 )
 
@@ -348,7 +351,7 @@ const startRetryDelay = 30 * time.Second
 // Ensure returns a client for subdomain's headscale instance, starting it
 // first if it isn't running. For startRetryDelay after a failed start it
 // returns ErrNotRunning without trying again. An unknown subdomain gets
-// ErrNotRunning, and one whose database is missing ErrDatabaseMissing.
+// ErrUnknownOrg, and one whose database is missing ErrDatabaseMissing.
 func (s *Service) Ensure(ctx context.Context, subdomain string) (_ *hscl.Client, err error) {
 	defer derrors.Wrap(&err, "s.Ensure(%q)", subdomain)
 
@@ -376,7 +379,7 @@ func (s *Service) Ensure(ctx context.Context, subdomain string) (_ *hscl.Client,
 	defer cancel()
 	org, hsCfg, err := s.loadConfig(ctx, subdomain)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotRunning
+		return nil, ErrUnknownOrg
 	}
 	if err != nil {
 		return nil, err

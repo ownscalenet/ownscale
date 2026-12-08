@@ -3,11 +3,13 @@ package server
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/ownscalenet/ownscale/orgs"
@@ -23,8 +25,12 @@ func TestOrgProxy(t *testing.T) {
 	var dialed []string
 	dial := func(ctx context.Context, subdomain string) (net.Conn, error) {
 		dialed = append(dialed, subdomain)
-		if subdomain == "gone" {
+		switch subdomain {
+		case "gone":
 			return nil, orgs.ErrNotRunning
+		case "nosuch":
+			// As DialOrg wraps Ensure's error.
+			return nil, fmt.Errorf("%w: %w", orgs.ErrNotRunning, orgs.ErrUnknownOrg)
 		}
 		return (&net.Dialer{}).DialContext(ctx, "tcp", backend.Listener.Addr().String())
 	}
@@ -37,6 +43,7 @@ func TestOrgProxy(t *testing.T) {
 	}{
 		{"aaaa", http.StatusOK, "from org"},
 		{"gone", http.StatusServiceUnavailable, ""},
+		{"nosuch", http.StatusNotFound, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.subdomain, func(t *testing.T) {
@@ -56,8 +63,8 @@ func TestOrgProxy(t *testing.T) {
 			}
 		})
 	}
-	if len(dialed) != 2 || dialed[0] != "aaaa" || dialed[1] != "gone" {
-		t.Errorf("dialed = %v, want [aaaa gone]", dialed)
+	if want := []string{"aaaa", "gone", "nosuch"}; !slices.Equal(dialed, want) {
+		t.Errorf("dialed = %v, want %v", dialed, want)
 	}
 }
 

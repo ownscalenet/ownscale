@@ -332,7 +332,7 @@ func TestDialOrgStartsOrganization(t *testing.T) {
 		wantErr   error
 	}{
 		{"acme", nil},
-		{"unknown", ErrNotRunning},
+		{"unknown", ErrUnknownOrg},
 	}
 	for _, tt := range tests {
 		t.Run(tt.subdomain, func(t *testing.T) {

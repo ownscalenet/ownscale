@@ -39,7 +39,7 @@ func TestNewMuxCountsResponses(t *testing.T) {
 	}{
 		{"console api", "console.example.com", "/api/session", "api", http.StatusUnauthorized},
 		{"console page", "console.example.com", "/assets/index.js", "console", http.StatusNotFound},
-		{"org not running", "aaaa.example.com", "/key", "org", http.StatusServiceUnavailable},
+		{"org that doesn't exist", "aaaa.example.com", "/key", "org", http.StatusNotFound},
 		{"funnel that doesn't exist", "web-aaaa.example-content.net", "/", "funnel", http.StatusNotFound},
 		{"unknown host", "a.b.example.com", "/", "notfound", http.StatusNotFound},
 	}

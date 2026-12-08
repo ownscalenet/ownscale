@@ -30,8 +30,9 @@ type subdomainKey struct{}
 const proxyIdleConnTimeout = 90 * time.Second
 
 // newOrgProxy builds an orgProxy. dial connects to a subdomain's in-process
-// headscale instance; an organization that isn't running (orgs.ErrNotRunning)
-// gets a 503.
+// headscale instance; a subdomain without an organization (orgs.ErrUnknownOrg)
+// gets a 404, and an organization that isn't running (orgs.ErrNotRunning) a
+// 503.
 func newOrgProxy(baseDomain string, dial func(ctx context.Context, subdomain string) (net.Conn, error), logger *slog.Logger) *orgProxy {
 	p := &orgProxy{baseDomain: baseDomain, dial: dial, logger: logger}
 	// The address is ignored: the org comes from the request context.
@@ -57,6 +58,12 @@ func (s *orgProxy) serve(w http.ResponseWriter, r *http.Request, subdomain strin
 	proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: subdomain})
 	proxy.Transport = s.transport
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		// Scanners try made-up subdomains, so these aren't worth a warning.
+		if errors.Is(err, orgs.ErrUnknownOrg) {
+			s.logger.Debug("no organization for subdomain", "subdomain", subdomain, "method", r.Method, "path", r.URL.Path)
+			http.Error(w, "organization not found", http.StatusNotFound)
+			return
+		}
 		s.logger.Warn("proxy to organization failed", "subdomain", subdomain, "method", r.Method, "path", r.URL.Path, "error", err)
 		if errors.Is(err, orgs.ErrNotRunning) {
 			http.Error(w, "organization not available", http.StatusServiceUnavailable)
