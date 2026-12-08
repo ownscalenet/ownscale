@@ -26,6 +26,7 @@ import (
 
 	"github.com/ownscalenet/ownscale/config"
 	"github.com/ownscalenet/ownscale/db/dbtest"
+	"github.com/ownscalenet/ownscale/hscl/hstest"
 )
 
 const (
@@ -45,7 +46,7 @@ func TestTailscaleCert(t *testing.T) {
 		FastOrgs:        true,
 		BaseDomain:      "example.com",
 		ContentDomain:   "example.com",
-		DataDir:         t.TempDir(),
+		DataDir:         hstest.TempDir(t),
 		FixedSubdomains: testFixedSubdomains,
 		DNS: config.DNSConfig{
 			Provider: "rfc2136",

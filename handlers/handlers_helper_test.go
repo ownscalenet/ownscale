@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 
 	"github.com/ownscalenet/ownscale/auth"
@@ -35,20 +34,7 @@ func newTestHandlers(t *testing.T) (*Handlers, *dbpkg.TxQueries) {
 // production configures it.
 func newTestHandlersWithBaseDomain(t *testing.T, baseDomain string) (*Handlers, *dbpkg.TxQueries) {
 	t.Helper()
-	return newTestHandlersWithDataDir(t, baseDomain, shortTempDir(t))
-}
-
-// shortTempDir is t.TempDir, but short enough for the unix sockets of the
-// headscale instances sign-ups start, as their paths are limited to ~100
-// bytes.
-func shortTempDir(t *testing.T) string {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "hs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	return dir
+	return newTestHandlersWithDataDir(t, baseDomain, hstest.TempDir(t))
 }
 
 // newTestHandlersWithDataDir is newTestHandlersWithBaseDomain with the
@@ -201,7 +187,7 @@ type realOrg struct {
 // headscale.
 func newRealOrgTestHandlers(t *testing.T) (*Handlers, realOrg) {
 	t.Helper()
-	dataDir := shortTempDir(t)
+	dataDir := hstest.TempDir(t)
 	h, _ := newTestHandlersWithDataDir(t, testBaseDomain, dataDir)
 	org, err := h.orgs.Create(t.Context(), "acme")
 	if err != nil {

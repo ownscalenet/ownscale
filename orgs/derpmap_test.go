@@ -16,6 +16,7 @@ import (
 
 	"github.com/ownscalenet/ownscale/config"
 	"github.com/ownscalenet/ownscale/db/dbtest"
+	"github.com/ownscalenet/ownscale/hscl/hstest"
 )
 
 // derpMapServer serves body with status at the returned URL.
@@ -86,7 +87,7 @@ func TestCurrentDERPMap(t *testing.T) {
 			cfg := &config.Config{
 				FastOrgs:        true,
 				BaseDomain:      "example.com",
-				DataDir:         t.TempDir(),
+				DataDir:         hstest.TempDir(t),
 				DERPMapURL:      derpMapServer(t, tt.status, mustJSON(t, testDERPMap(2))),
 				FixedSubdomains: testFixedSubdomains,
 				ContentDomain:   "example.com",

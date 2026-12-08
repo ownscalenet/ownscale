@@ -25,6 +25,7 @@ import (
 	"github.com/ownscalenet/ownscale/config"
 	"github.com/ownscalenet/ownscale/db/dbtest"
 	"github.com/ownscalenet/ownscale/db/sqlcgen"
+	"github.com/ownscalenet/ownscale/hscl/hstest"
 )
 
 // testFixedSubdomains is the fixedSubdomains list used across orgs package
@@ -42,7 +43,7 @@ func newRealService(t *testing.T) *Service {
 	cfg := &config.Config{
 		FastOrgs:        true,
 		BaseDomain:      "example.com",
-		DataDir:         t.TempDir(),
+		DataDir:         hstest.TempDir(t),
 		FixedSubdomains: testFixedSubdomains,
 		ContentDomain:   "example.com",
 	}
@@ -726,7 +727,7 @@ func testHeadscaleParams(t *testing.T, certs *nodeCerts) headscaleParams {
 	hsCfg := newHeadscaleConfig(OIDCConfig{Issuer: "https://auth.example.com"})
 	hsCfg.DNS.BaseDomain = "netacme.example.com"
 	return headscaleParams{
-		dataDir:    t.TempDir(),
+		dataDir:    hstest.TempDir(t),
 		subdomain:  "acme",
 		baseDomain: "example.com",
 		hsCfg:      hsCfg,

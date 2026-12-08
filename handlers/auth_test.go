@@ -18,6 +18,7 @@ import (
 	"github.com/ownscalenet/ownscale/config"
 	"github.com/ownscalenet/ownscale/db/dbtest"
 	"github.com/ownscalenet/ownscale/db/sqlcgen"
+	"github.com/ownscalenet/ownscale/hscl/hstest"
 	"github.com/ownscalenet/ownscale/orgs"
 
 	"github.com/markbates/goth"
@@ -375,7 +376,7 @@ func TestAuthCallbackMaxOrgs(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			setupSessions()
-			h, queries := newTestHandlersWithConfig(t, "", shortTempDir(t), func(c *config.Config) { c.MaxOrgs = 1 })
+			h, queries := newTestHandlersWithConfig(t, "", hstest.TempDir(t), func(c *config.Config) { c.MaxOrgs = 1 })
 			owner := createOwner(t, h)
 			if _, err := queries.CreateInvite(t.Context(), sqlcgen.CreateInviteParams{
 				ID:             "invite-1",

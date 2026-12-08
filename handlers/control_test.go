@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ownscalenet/ownscale/db/dbtest"
+	"github.com/ownscalenet/ownscale/hscl/hstest"
 )
 
 func TestDeleteOrganization(t *testing.T) {
@@ -22,7 +23,7 @@ func TestDeleteOrganization(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dataDir := shortTempDir(t)
+			dataDir := hstest.TempDir(t)
 			h, queries := newTestHandlersWithDataDir(t, "", dataDir)
 			dbtest.CreateOrg(t, queries.Queries, "acme")
 			if err := os.MkdirAll(filepath.Join(dataDir, "acme"), 0o755); err != nil {

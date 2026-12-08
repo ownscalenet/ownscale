@@ -10,19 +10,24 @@ import (
 	"testing"
 )
 
+// TempDir is t.TempDir, but short enough to hold headscale unix sockets:
+// their paths are limited to 108 bytes, and t.TempDir embeds the (possibly
+// long) test name under a TMPDIR that can be long too, as in nix develop.
+func TempDir(t testing.TB) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "hs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
 // Socket serves h on a temporary unix socket until the test ends and
 // returns the socket's path, for hscl.NewUnix.
 func Socket(t testing.TB, h http.Handler) string {
 	t.Helper()
-	// Not t.TempDir(): unix socket paths are limited to ~100 bytes, and
-	// t.TempDir() embeds the (possibly long) test name.
-	dir, err := os.MkdirTemp("", "hstest")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-
-	sock := filepath.Join(dir, "hs.sock")
+	sock := filepath.Join(TempDir(t), "hs.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)

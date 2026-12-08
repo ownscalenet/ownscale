@@ -18,6 +18,7 @@ import (
 
 	"github.com/ownscalenet/ownscale/config"
 	"github.com/ownscalenet/ownscale/db"
+	"github.com/ownscalenet/ownscale/hscl/hstest"
 	"github.com/ownscalenet/ownscale/orgs"
 )
 
@@ -34,7 +35,7 @@ func newLiveData(t *testing.T, subdomains ...string) *config.Config {
 	}))
 	t.Cleanup(derp.Close)
 	cfg := &config.Config{
-		DataDir:       t.TempDir(),
+		DataDir:       hstest.TempDir(t),
 		BaseDomain:    "example.com",
 		ContentDomain: "example.com",
 		FastOrgs:      true,
@@ -152,7 +153,7 @@ func TestCheckOrganizations(t *testing.T) {
 				tt.breakFn(t, cfg)
 			}
 			before := fileHashes(t, cfg.DataDir)
-			workDir := t.TempDir()
+			workDir := hstest.TempDir(t)
 
 			var out bytes.Buffer
 			err := checkOrganizations(t.Context(), &out, cfg, slog.New(slog.DiscardHandler), workDir)

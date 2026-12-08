@@ -17,6 +17,7 @@ import (
 	"github.com/ownscalenet/ownscale/config"
 	"github.com/ownscalenet/ownscale/db"
 	"github.com/ownscalenet/ownscale/db/dbtest"
+	"github.com/ownscalenet/ownscale/hscl/hstest"
 )
 
 func newReplicator(t *testing.T, dataDir string) (*backup.Replicator, config.BackupConfig, string) {
@@ -56,7 +57,7 @@ func waitReplicated(t *testing.T, replicaDir, relPath string) {
 func TestBackup(t *testing.T) {
 	ctx := t.Context()
 	_, queries := dbtest.New(t)
-	dataDir := t.TempDir()
+	dataDir := hstest.TempDir(t)
 	r, cfg, replicaDir := newReplicator(t, dataDir)
 	svcCfg := &config.Config{
 		FastOrgs:        true,
@@ -128,7 +129,7 @@ func TestBackup(t *testing.T) {
 func TestDelete(t *testing.T) {
 	ctx := t.Context()
 	_, queries := dbtest.New(t)
-	dataDir := t.TempDir()
+	dataDir := hstest.TempDir(t)
 	r, _, replicaDir := newReplicator(t, dataDir)
 	svc, err := NewService(queries, &config.Config{
 		FastOrgs:      true,
