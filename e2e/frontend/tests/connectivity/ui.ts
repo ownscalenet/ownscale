@@ -8,7 +8,7 @@ import type {
   MachinesResponse,
   User,
 } from '../../../../frontend/src/api'
-import { baseDomain, baseURL, contentDomain, localTLS } from './environment'
+import { baseDomain, baseURL, contentDomain, dexPassword, localTLS } from './environment'
 import { Recovery, type OwnedResource } from './recovery'
 import { confirmDialog } from '../support/confirm'
 import { emailOf, namesOf } from '../support/accounts'
@@ -108,7 +108,7 @@ export class OrgUI {
         await page.goto('/login', { timeout: remaining() })
         await page.getByRole('link', { name: 'Sign in with SSO' }).click({ timeout: remaining() })
         await page.locator('#login').fill(identity.email, { timeout: remaining() })
-        await page.locator('#password').fill('ownscale', { timeout: remaining() })
+        await page.locator('#password').fill(dexPassword, { timeout: remaining() })
         await page.locator('#submit-login').click({ timeout: remaining(), noWaitAfter: true })
         await page.waitForURL(
           (url) => url.origin === new URL(baseURL).origin && !url.pathname.startsWith('/auth/'),

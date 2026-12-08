@@ -1,7 +1,8 @@
 import { test as base, expect, type BrowserContextOptions, type Page } from '@playwright/test'
 import { accounts, emailOf, namesOf, storageStateOf } from './accounts'
+import { dexPassword } from '../connectivity/environment'
 
-export { accounts, emailOf, namesOf, storageStateOf }
+export { accounts, dexPassword, emailOf, namesOf, storageStateOf }
 
 // Account is the signed-in identity a test runs as.
 export interface Account {
@@ -20,7 +21,7 @@ export async function signIn(page: Page, email: string): Promise<void> {
   await page.goto('/login')
   await page.getByRole('link', { name: 'Sign in with SSO' }).click()
   await page.locator('#login').fill(email)
-  await page.locator('#password').fill('ownscale')
+  await page.locator('#password').fill(dexPassword)
   await page.locator('#submit-login').click()
   await expect(page.getByRole('button', { name: 'Logout' })).toBeVisible({ timeout: 30_000 })
 }

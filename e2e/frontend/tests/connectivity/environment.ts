@@ -24,6 +24,8 @@ export const localTLS = caFile !== undefined
 export const bridgeBinary = resolve(root, 'bin/tscl-bridge')
 export const scratchDir = resolve(root, 'bin/connectivity-work')
 export const dexURL = process.env.E2E_DEX_URL ?? `https://dex.${baseDomain}`
+// dexPassword is every Dex test user's password; deployed stacks may replace etc/dex's.
+export const dexPassword = process.env.E2E_DEX_PASSWORD ?? 'ownscale'
 
 function boundedTimeout(name: string, fallback: number): number {
   const value = Number(process.env[name] ?? fallback)

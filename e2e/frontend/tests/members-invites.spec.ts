@@ -1,4 +1,4 @@
-import { expect, test } from './support/account'
+import { dexPassword, expect, test } from './support/account'
 import { localTLS } from './connectivity/environment'
 import { confirmDialog } from './support/confirm'
 import { addVirtualAuthenticator } from './support/webauthn'
@@ -88,7 +88,7 @@ test('accepting an invite adds a member, whose role can be changed and who can b
 
     await inviteePage.getByRole('link', { name: 'Sign up with SSO' }).click()
     await inviteePage.locator('#login').fill(account.invitee)
-    await inviteePage.locator('#password').fill('ownscale')
+    await inviteePage.locator('#password').fill(dexPassword)
     await inviteePage.locator('#submit-login').click()
 
     await expect(inviteePage.getByRole('link', { name: 'Devices' })).toBeVisible({
@@ -180,7 +180,7 @@ test('transferring ownership promotes the member and demotes the caller to admin
     await memberPage.getByRole('link', { name: 'Create account to join' }).click()
     await memberPage.getByRole('link', { name: 'Sign up with SSO' }).click()
     await memberPage.locator('#login').fill(account.invitee)
-    await memberPage.locator('#password').fill('ownscale')
+    await memberPage.locator('#password').fill(dexPassword)
     await memberPage.locator('#submit-login').click()
     await expect(memberPage.getByRole('link', { name: 'Devices' })).toBeVisible({
       timeout: 15_000,
@@ -263,7 +263,7 @@ test('a plain member cannot see owner/admin-only management controls', async ({
     await memberPage.getByRole('link', { name: 'Create account to join' }).click()
     await memberPage.getByRole('link', { name: 'Sign up with SSO' }).click()
     await memberPage.locator('#login').fill(account.invitee)
-    await memberPage.locator('#password').fill('ownscale')
+    await memberPage.locator('#password').fill(dexPassword)
     await memberPage.locator('#submit-login').click()
     await expect(memberPage.getByRole('link', { name: 'Devices' })).toBeVisible({
       timeout: 15_000,

@@ -33,7 +33,8 @@ Playwright and its browser binaries never weigh down the production
 Each suite, and each frontend worker, runs as its own Dex identity that owns
 its own organization, so they never change each other's policy, DNS,
 invites or members. The identities are named after their organizations
-(`tests/support/accounts.ts`, `etc/dex/config.yaml`, password `ownscale`):
+(`tests/support/accounts.ts`, `etc/dex/config.yaml`, password `ownscale`
+or `E2E_DEX_PASSWORD`):
 
 | Who | Identity and organization |
 | --- | --- |
@@ -210,6 +211,7 @@ Environment overrides (export before invoking Make/npm):
 | `E2E_BASE_DOMAIN` | `ownscale.test` | Organization/funnel hostname suffix |
 | `E2E_BASE_URL` | `https://console.${E2E_BASE_DOMAIN}` | Existing application endpoint |
 | `E2E_DEX_URL` | `https://dex.<base-domain>` | Existing Dex endpoint |
+| `E2E_DEX_PASSWORD` | `ownscale` | Password of the Dex test users, for stacks that replace `etc/dex/config.yaml`'s |
 | `E2E_CA_FILE` | `data/local-ca/root.crt` | Existing CA; relative paths resolve from repository root |
 | `OWNSCALE_DATA_DIR` | `data` | Alternative data directory for the default CA path |
 | `E2E_ENROLLMENT_TIMEOUT_MS` | `90000` | Node startup deadline; integer 1000–300000 ms |

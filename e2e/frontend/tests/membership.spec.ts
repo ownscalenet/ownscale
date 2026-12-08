@@ -1,5 +1,5 @@
 import type { Browser, Page } from '@playwright/test'
-import { emailOf, expect, test } from './support/account'
+import { dexPassword, emailOf, expect, test } from './support/account'
 import { confirmDialog } from './support/confirm'
 import { baseDomain, localTLS } from './connectivity/environment'
 import { startPendingLogin } from './support/pendingLogin'
@@ -29,7 +29,7 @@ async function signIn(browser: Browser, email: string, startURL: string): Promis
     await ssoLink.click()
   }
   await page.locator('#login').fill(email)
-  await page.locator('#password').fill('ownscale')
+  await page.locator('#password').fill(dexPassword)
   await page.locator('#submit-login').click()
   return page
 }
@@ -63,7 +63,7 @@ test("a user of another organization can't sign in to its tailnet until switchin
     )
     await page.getByRole('link', { name: 'Sign in with SSO' }).click()
     await page.locator('#login').fill(account.email)
-    await page.locator('#password').fill('ownscale')
+    await page.locator('#password').fill(dexPassword)
     await page.locator('#submit-login').click()
     expect(new URL((await callback).url()).searchParams.get('code')).toBeTruthy()
   } finally {
