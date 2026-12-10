@@ -113,10 +113,11 @@ Other useful commands (from `e2e/frontend/`):
   signed-in user is excluded and 303 when admitted.
 - CI typechecks the suite and runs the connectivity contract tests, which
   need no stack. Every release is deployed to beastbb.bond (staging) and
-  `make e2e-remote` runs against it before the release goes to prod
-  (`.github/workflows/release.yml`). The serve suite runs against
-  beastbb.bond every other day (`.github/workflows/e2e-serve.yml`). Both
-  use the `STG_DEX_PASSWORD` secret; locally, run
+  `make e2e-remote` runs against it before the release goes to prod (by
+  ownscalenet/deploy, which `.github/workflows/release.yml` starts). The
+  serve suite runs against beastbb.bond every other day
+  (`.github/workflows/e2e-serve.yml`). Both use a `STG_DEX_PASSWORD`
+  secret; locally, run
   `E2E_DEX_PASSWORD=$(terraform -chdir=../deploy/stg output -raw dex_password) make e2e-remote`.
 
 ## Tailscale SSH
