@@ -24,23 +24,20 @@ jobs:
       packages: write
     outputs:
       tag: ${{ github.event.release.tag_name || inputs.tag }}
-      prerelease: ${{ steps.release.outputs.prerelease }}
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
       - name: Validate existing release
-        id: release
         shell: bash
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9][A-Za-z0-9.-]*)?$ && ${#TAG} -le 128 ]] || {
             echo "::error::Invalid release tag"
             exit 1
           }
-          gh release view "$TAG" --json isDraft,isPrerelease > "$RUNNER_TEMP/release.json"
-          jq -e '.isDraft == false' "$RUNNER_TEMP/release.json"
-          echo "prerelease=$(jq .isPrerelease "$RUNNER_TEMP/release.json")" >> "$GITHUB_OUTPUT"
+          gh release view "$TAG" --json isDraft --jq '.isDraft' > "$RUNNER_TEMP/is-draft"
+          test "$(cat "$RUNNER_TEMP/is-draft")" = false
 
       - uses: actions/checkout@v7.0.1
         with:
@@ -200,60 +197,16 @@ jobs:
             done
           fi
 
-  # Every release goes to staging (beastbb.bond) and is tested there; only
-  # releases that aren't pre-releases continue to prod.
-  deploy-stg:
+  # ownscalenet/deploy deploys the release to staging, tests it there, then
+  # deploys it to prod unless it's a pre-release. Its logs show the Azure
+  # layout, so that repository is private.
+  deploy:
     needs: build
-    permissions:
-      contents: read
-      id-token: write
-    uses: ./.github/workflows/deploy.yml
-    with:
-      environment: stg
-      tag: ${{ needs.build.outputs.tag }}
-
-  e2e-stg:
-    name: make e2e-remote on stg
-    needs: [build, deploy-stg]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    # Runs share the e2e organizations on beastbb.bond with e2e-serve.yml.
-    concurrency:
-      group: e2e-remote-beastbb.bond
-      cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          ref: refs/tags/${{ needs.build.outputs.tag }}
-          persist-credentials: false
-      - uses: actions/setup-go@v7.0.0
-        with:
-          go-version-file: go.mod
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: e2e/frontend/package-lock.json
-      - run: npm --prefix e2e/frontend ci
-      - run: npx --prefix e2e/frontend playwright install --with-deps chromium
-      - run: make e2e-remote
+      - name: Start the deploy in ownscalenet/deploy
         env:
-          E2E_DEX_PASSWORD: ${{ secrets.STG_DEX_PASSWORD }}
-      - uses: actions/upload-artifact@v7.0.2
-        if: failure()
-        with:
-          name: e2e-stg-results
-          path: e2e/frontend/test-results
-
-  deploy-prod:
-    needs: [build, e2e-stg]
-    if: needs.build.outputs.prerelease == 'false'
-    permissions:
-      contents: read
-      id-token: write
-    uses: ./.github/workflows/deploy.yml
-    with:
-      environment: prod
-      tag: ${{ needs.build.outputs.tag }}
+          # Fine-grained, for ownscalenet/deploy only, Actions: read and write.
+          GH_TOKEN: ${{ secrets.DEPLOY_DISPATCH_TOKEN }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: gh workflow run release.yml -R ownscalenet/deploy --ref master -f tag="$TAG"
