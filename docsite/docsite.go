@@ -5,13 +5,13 @@ package docsite
 import (
 	"bytes"
 	"embed"
-	"errors"
 	"html/template"
 	"io/fs"
 	"net/http"
 	"path"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/ownscalenet/ownscale/utils"
 )
@@ -26,7 +26,12 @@ const csp = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 's
 // never change under the same name.
 var fingerprinted = regexp.MustCompile(`\.[0-9a-f]{64}\.(js|css|json)$`)
 
-// Handler returns an http.Handler serving the embedded docs site. Links to
+// rootLinks are the places where Hugo, built without a domain, writes a
+// path that has to be a full URL.
+var rootLinks = []string{`rel=canonical href=`, `property="og:url" content="`, `<loc>`}
+
+// Handler returns an http.Handler serving the embedded docs site at
+// baseDomain. Links to
 // /console/<path> redirect to that path on console.baseDomain. When
 // development is true, every response gets "Cache-Control: no-store".
 func Handler(baseDomain string, development bool) http.Handler {
@@ -34,23 +39,28 @@ func Handler(baseDomain string, development bool) http.Handler {
 	if err != nil {
 		panic("docsite: " + err.Error())
 	}
-	h, err := newHandler(sub, "https://console."+baseDomain, development)
+	h, err := newHandler(sub, baseDomain, development)
 	if err != nil {
 		panic("docsite: " + err.Error())
 	}
 	return h
 }
 
-func newHandler(fsys fs.FS, consoleOrigin string, development bool) (http.Handler, error) {
+func newHandler(fsys fs.FS, baseDomain string, development bool) (http.Handler, error) {
 	etags, err := utils.ContentETags(fsys)
 	if err != nil {
 		return nil, err
 	}
-	// Missing until `make docs` ran.
-	notFound, err := fs.ReadFile(fsys, "404.html")
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	rewritten, err := absoluteLinks(fsys, "https://"+baseDomain)
+	if err != nil {
 		return nil, err
 	}
+	for name, body := range rewritten {
+		etags[name] = utils.ETag(body)
+	}
+	// Missing until `make docs` ran.
+	notFound := rewritten["404.html"]
+	consoleOrigin := "https://console." + baseDomain
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -85,6 +95,10 @@ func newHandler(fsys fs.FS, consoleOrigin string, development bool) (http.Handle
 				h.Set("Cache-Control", "public, max-age=31536000, immutable")
 			}
 			h.Set("ETag", etags[name])
+			if body, ok := rewritten[name]; ok {
+				http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body))
+				return
+			}
 			http.ServeFileFS(w, r, fsys, name)
 		case notFound != nil:
 			h.Set("Content-Type", "text/html; charset=utf-8")
@@ -96,6 +110,32 @@ func newHandler(fsys fs.FS, consoleOrigin string, development bool) (http.Handle
 			http.NotFound(w, r)
 		}
 	}), nil
+}
+
+// absoluteLinks returns the pages and sitemaps of fsys that have rootLinks,
+// with origin added to them.
+func absoluteLinks(fsys fs.FS, origin string) (map[string][]byte, error) {
+	var oldnew []string
+	for _, link := range rootLinks {
+		oldnew = append(oldnew, link+"/", link+template.HTMLEscapeString(origin)+"/")
+	}
+	replacer := strings.NewReplacer(oldnew...)
+
+	rewritten := map[string][]byte{}
+	err := fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || (path.Ext(name) != ".html" && path.Ext(name) != ".xml") {
+			return err
+		}
+		body, err := fs.ReadFile(fsys, name)
+		if err != nil {
+			return err
+		}
+		if s := replacer.Replace(string(body)); s != string(body) || name == "404.html" {
+			rewritten[name] = []byte(s)
+		}
+		return nil
+	})
+	return rewritten, err
 }
 
 // consolePath returns the console path that a docs path under /console

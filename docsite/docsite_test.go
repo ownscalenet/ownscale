@@ -45,7 +45,7 @@ func TestHandler(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			h, err := newHandler(tt.fsys, testConsole, false)
+			h, err := newHandler(tt.fsys, "example.com", false)
 			if err != nil {
 				t.Fatalf("newHandler: %v", err)
 			}
@@ -86,7 +86,7 @@ func TestHandlerCacheControl(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			h, err := newHandler(fsys, testConsole, tt.development)
+			h, err := newHandler(fsys, "example.com", tt.development)
 			if err != nil {
 				t.Fatalf("newHandler: %v", err)
 			}
@@ -100,7 +100,7 @@ func TestHandlerCacheControl(t *testing.T) {
 }
 
 func TestHandlerRevalidation(t *testing.T) {
-	h, err := newHandler(fstest.MapFS{"css/site.css": {Data: []byte("body{}")}}, testConsole, false)
+	h, err := newHandler(fstest.MapFS{"css/site.css": {Data: []byte("body{}")}}, "example.com", false)
 	if err != nil {
 		t.Fatalf("newHandler: %v", err)
 	}
@@ -117,6 +117,38 @@ func TestHandlerRevalidation(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotModified {
 		t.Errorf("revalidation status = %d, want %d", rec.Code, http.StatusNotModified)
+	}
+}
+
+func TestHandlerAbsoluteLinks(t *testing.T) {
+	h, err := newHandler(fstest.MapFS{
+		"index.html":      {Data: []byte(`<link rel=canonical href=/ itemprop=url><meta property="og:url" content="/"><a href=/docs/>`)},
+		"docs/index.html": {Data: []byte(`<link rel=canonical href=/docs/>`)},
+		"404.html":        {Data: []byte(`<link rel=canonical href=/404.html>`)},
+		"sitemap.xml":     {Data: []byte(`<url><loc>/docs/</loc></url>`)},
+		"js/site.js":      {Data: []byte(`"<loc>/"`)},
+	}, "example.com", false)
+	if err != nil {
+		t.Fatalf("newHandler: %v", err)
+	}
+	tests := []struct {
+		path string
+		want string
+	}{
+		{"/", `<link rel=canonical href=https://example.com/ itemprop=url><meta property="og:url" content="https://example.com/"><a href=/docs/>`},
+		{"/docs/", `<link rel=canonical href=https://example.com/docs/>`},
+		{"/nope", `<link rel=canonical href=https://example.com/404.html>`},
+		{"/sitemap.xml", `<url><loc>https://example.com/docs/</loc></url>`},
+		{"/js/site.js", `"<loc>/"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tt.path, nil))
+			if got := rec.Body.String(); got != tt.want {
+				t.Errorf("body = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

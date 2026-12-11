@@ -1,6 +1,9 @@
 ---
 title: Ownscale
 layout: hextra-home
+description: >-
+  Ownscale is a self-hosted coordination server and web console for Tailscale
+  clients, built on Headscale. Run many private networks from one server.
 ---
 
 <div class="ownscale-hero">
@@ -26,6 +29,7 @@ Self-hosted Mesh VPN
 </div>
 
 <div class="ownscale-features">
+<h2 class="ownscale-visually-hidden">Features</h2>
 {{< hextra/feature-grid >}}
   {{< hextra/feature-card
     title="Many networks, one server"

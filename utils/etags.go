@@ -19,9 +19,14 @@ func ContentETags(fsys fs.FS) (map[string]string, error) {
 		if err != nil {
 			return err
 		}
-		sum := sha256.Sum256(body)
-		etags[name] = `"` + hex.EncodeToString(sum[:8]) + `"`
+		etags[name] = ETag(body)
 		return nil
 	})
 	return etags, err
+}
+
+// ETag returns the ETag of a response with the given body.
+func ETag(body []byte) string {
+	sum := sha256.Sum256(body)
+	return `"` + hex.EncodeToString(sum[:8]) + `"`
 }
