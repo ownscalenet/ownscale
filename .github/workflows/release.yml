@@ -183,7 +183,12 @@ jobs:
           cmp "$RUNNER_TEMP/want.wasm" "$RUNNER_TEMP/main.wasm"
           curl --fail --silent --show-error -H 'Host: example.com' \
             "http://$address/" -o "$RUNNER_TEMP/docs.html"
-          cmp source/docsite/dist/index.html "$RUNNER_TEMP/docs.html"
+          grep -Fq 'rel=canonical href=/' source/docsite/dist/index.html
+          grep -Fq 'property="og:url" content="/' source/docsite/dist/index.html
+          sed -e 's|rel=canonical href=/|rel=canonical href=https://example.com/|g' \
+              -e 's|property="og:url" content="/|property="og:url" content="https://example.com/|g' \
+            source/docsite/dist/index.html > "$RUNNER_TEMP/expected-docs.html"
+          cmp "$RUNNER_TEMP/expected-docs.html" "$RUNNER_TEMP/docs.html"
       - name: Publish release tags
         run: |
           for image in ownscale ownscale-caddy; do
