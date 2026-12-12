@@ -17,10 +17,10 @@
     "format:check": "prettier --check ."
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
-    "@types/node": "^26.6.6",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
     "json-rpc-2.0": "^1.8.1",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.2",
     "typescript": "~7.0.2"
   }
 }
