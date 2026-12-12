@@ -5,16 +5,16 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	clientv0 "github.com/juanfont/headscale/gen/client/headscale/v0"
+	"github.com/oapi-codegen/nullable"
 	"github.com/rs/xid"
 	"github.com/tailscale/hujson"
 
@@ -39,6 +39,44 @@ func (f fakeHeadscaleClients) Ensure(context.Context, string) (*hscl.Client, err
 	return f.client, nil
 }
 
+// v0 is the path prefix of headscale's management API.
+const v0 = "/api/headscale/v0"
+
+// fakeNode is a node of headscale's API v0 owned by user, for fakes.
+func fakeNode(id, name string, user clientv0.OwnerUser, online bool) clientv0.Node {
+	return clientv0.Node{
+		Id:                 id,
+		Name:               name,
+		Hostname:           name,
+		Owner:              nullable.NewNullableWithValue(clientv0.Owner{User: nullable.NewNullableWithValue(user)}),
+		ConnectedToControl: online,
+		Created:            time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
+	}
+}
+
+// recordRequests calls next, recording in requests each request with a
+// copy of its body.
+func recordRequests(requests *[]*http.Request, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		recorded := r.Clone(context.Background())
+		recorded.Body = io.NopCloser(bytes.NewReader(body))
+		*requests = append(*requests, recorded)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// requestBody returns the body of a request recordRequests recorded.
+func requestBody(t *testing.T, r *http.Request) string {
+	t.Helper()
+	b, err := io.ReadAll(r.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
 // newFakeHeadscaleServer builds a fake implementing enough of
 // headscale's management API to exercise the /api/machines handlers, and
 // a *hscl.Client pointed at it. The returned *string is the
@@ -50,143 +88,113 @@ func newFakeHeadscaleServer(t *testing.T) (*hscl.Client, *[]*http.Request, *stri
 	policy := `{"acls":[{"action":"accept","src":["*"],"dst":["*:*"]}]}`
 	var lastTags []string
 
-	nodes := map[string]string{
-		"1": `{"id":"1","name":"node1","givenName":"node1","ipAddresses":["100.64.0.1"],
-			 "user":{"id":"1","name":"alice"},"online":true,"tags":["tag:server"],
-			 "approvedRoutes":["10.0.0.0/24"],"availableRoutes":["10.0.0.0/24"],
-			 "createdAt":"2024-01-01T00:00:00Z"}`,
-		"2": fmt.Sprintf(`{"id":"2","name":"funnel-acme","givenName":"funnel-acme","ipAddresses":["100.64.0.2"],
-			 "user":{"id":"2","name":%q},"online":false,
-			 "expiry":"2020-01-01T00:00:00Z","createdAt":"2024-01-01T00:00:00Z"}`, funnelproxy.AgentHeadscaleUserName),
+	alice := clientv0.OwnerUser{Id: "1", Name: "alice"}
+	node1 := fakeNode("1", "node1", alice, true)
+	node1.Addresses = []string{"100.64.0.1"}
+	node1.Owner = nullable.NewNullableWithValue(clientv0.Owner{User: nullable.NewNullableWithValue(alice), Tags: []string{"tag:server"}})
+	node1.EnabledRoutes = []string{"10.0.0.0/24"}
+	node1.AdvertisedRoutes = []string{"10.0.0.0/24"}
+	node1.Os = "linux"
+	node1.ClientVersion = "1.80.0"
+	node2 := fakeNode("2", "funnel-acme", clientv0.OwnerUser{Id: "2", Name: funnelproxy.AgentHeadscaleUserName}, false)
+	node2.Addresses = []string{"100.64.0.2"}
+	node2.Expiry = nullable.NewNullableWithValue(time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC))
+	node2.Expired = true
+	nodes := map[string]clientv0.Node{"1": node1, "2": node2}
+
+	created := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	key := clientv0.AuthKey{
+		Id:      "1",
+		Prefix:  "existing",
+		Owner:   nullable.NewNullableWithValue(clientv0.Owner{User: nullable.NewNullableWithValue(alice)}),
+		Created: nullable.NewNullableWithValue(created),
+		Expiry:  nullable.NewNullableWithValue(time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)),
+		State:   clientv0.AuthKeyStateValid,
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v1/node", func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r)
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"nodes":[%s,%s]}`, nodes["1"], nodes["2"])
+	mux.HandleFunc("GET "+v0+"/nodes", func(w http.ResponseWriter, r *http.Request) {
+		hstest.Answer(w, http.StatusOK, clientv0.NodeList{Nodes: []clientv0.Node{node1, node2}})
 	})
-	mux.HandleFunc("/api/v2/device/1", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"id":"1","os":"linux","clientVersion":"1.80.0","hostname":"node1-host"}`)
-	})
-	mux.HandleFunc("/api/v1/user", func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r)
-		w.Header().Set("Content-Type", "application/json")
-		if r.Method == http.MethodPost {
-			fmt.Fprint(w, `{"user":{"id":"3","name":"new-user"}}`)
-			return
-		}
-		fmt.Fprint(w, `{"users":[{"id":"1","name":"alice","email":"alice@example.com"},{"id":"2","name":"bob","email":"bob@example.com"}]}`)
-	})
-	mux.HandleFunc("/api/v1/user/1/rename/", func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r)
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"user":{"id":"1"}}`)
-	})
-	mux.HandleFunc("/api/v1/user/1", func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r)
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{}`)
-	})
-	mux.HandleFunc("/api/v1/user/3", func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r)
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{}`)
-	})
-	mux.HandleFunc("/api/v1/node/1/rename/", func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r)
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"node":{"id":"1"}}`)
-	})
-	mux.HandleFunc("/api/v1/node/1/tags", func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r)
-		w.Header().Set("Content-Type", "application/json")
-		var body struct {
-			Tags []string `json:"tags"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		lastTags = body.Tags
-		fmt.Fprint(w, `{"node":{"id":"1"}}`)
-	})
-	mux.HandleFunc("/api/v1/node/1/approve_routes", func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r)
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"node":{"id":"1"}}`)
-	})
-	mux.HandleFunc("/api/v2/device/1/key", func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r)
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{}`)
-	})
-	mux.HandleFunc("/api/v1/node/1/expire", func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r)
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"node":{"id":"1"}}`)
-	})
-	mux.HandleFunc("/api/v1/node/{id}", func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r)
-		w.Header().Set("Content-Type", "application/json")
-		if r.Method != http.MethodGet {
-			fmt.Fprint(w, `{}`)
-			return
-		}
+	mux.HandleFunc(v0+"/nodes/{id}", func(w http.ResponseWriter, r *http.Request) {
 		node, ok := nodes[r.PathValue("id")]
 		if !ok {
-			w.WriteHeader(http.StatusNotFound)
-			fmt.Fprint(w, `{"code":5,"message":"node not found","details":[]}`)
+			hstest.Problem(w, http.StatusNotFound, clientv0.ProblemCodeNotFound, "node not found")
 			return
 		}
-		fmt.Fprintf(w, `{"node":%s}`, node)
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		hstest.Answer(w, http.StatusOK, node)
 	})
-	mux.HandleFunc("/api/v1/policy", func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r)
-		w.Header().Set("Content-Type", "application/json")
+	mux.HandleFunc("PUT "+v0+"/nodes/1/tags", func(w http.ResponseWriter, r *http.Request) {
+		var body clientv0.SetNodeTagsBody
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		lastTags = body.Tags
+		hstest.Answer(w, http.StatusOK, node1)
+	})
+	mux.HandleFunc("PUT "+v0+"/nodes/1/routes", func(w http.ResponseWriter, r *http.Request) {
+		hstest.Answer(w, http.StatusOK, node1)
+	})
+	mux.HandleFunc("POST "+v0+"/nodes/1/expire", func(w http.ResponseWriter, r *http.Request) {
+		hstest.Answer(w, http.StatusOK, node1)
+	})
+	mux.HandleFunc("GET "+v0+"/users", func(w http.ResponseWriter, r *http.Request) {
+		hstest.Answer(w, http.StatusOK, clientv0.UserList{Users: []clientv0.User{
+			{Id: "1", Name: "alice", Email: "alice@example.com", Created: created},
+			{Id: "2", Name: "bob", Email: "bob@example.com", Created: created},
+		}})
+	})
+	mux.HandleFunc("POST "+v0+"/users", func(w http.ResponseWriter, r *http.Request) {
+		hstest.Answer(w, http.StatusCreated, clientv0.User{Id: "3", Name: "new-user", Created: created})
+	})
+	mux.HandleFunc(v0+"/users/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			hstest.Answer(w, http.StatusOK, clientv0.DeletedUser{})
+			return
+		}
+		hstest.Answer(w, http.StatusOK, clientv0.User{Id: r.PathValue("id"), Created: created})
+	})
+	mux.HandleFunc(v0+"/policy", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPut {
-			var body struct {
-				Policy string `json:"policy"`
-			}
+			var body clientv0.SetPolicyBody
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			policy = body.Policy
-			fmt.Fprint(w, `{}`)
+			if r.URL.Query().Get("dryRun") != "true" {
+				policy = body.Policy
+			}
+		}
+		hstest.Answer(w, http.StatusOK, clientv0.Policy{Mode: "database", Policy: policy})
+	})
+	mux.HandleFunc("GET "+v0+"/auth-keys", func(w http.ResponseWriter, r *http.Request) {
+		hstest.Answer(w, http.StatusOK, clientv0.AuthKeyList{AuthKeys: []clientv0.AuthKey{key}})
+	})
+	mux.HandleFunc("POST "+v0+"/auth-keys", func(w http.ResponseWriter, r *http.Request) {
+		hstest.Answer(w, http.StatusCreated, clientv0.CreatedAuthKey{
+			Id:       "2",
+			Key:      "hskey-auth-newkey-secret",
+			Prefix:   "newkey",
+			Owner:    nullable.NewNullableWithValue(clientv0.Owner{Tags: []string{"tag:server"}}),
+			Reusable: true,
+			Created:  nullable.NewNullableWithValue(time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC)),
+			Expiry:   nullable.NewNullableWithValue(time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)),
+			State:    clientv0.AuthKeyStateValid,
+		})
+	})
+	mux.HandleFunc("DELETE "+v0+"/auth-keys/{id}", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST "+v0+"/auth-requests/{id}/register", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("id") == "hskey-authreq-failme00000000000000000000" {
+			hstest.Problem(w, http.StatusInternalServerError, clientv0.ProblemCodeInternal, "registration key not found")
 			return
 		}
-		fmt.Fprintf(w, `{"policy":%q}`, policy)
-	})
-	mux.HandleFunc("/api/v1/preauthkey", func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r)
-		w.Header().Set("Content-Type", "application/json")
-		if r.Method == http.MethodPost {
-			fmt.Fprint(w, `{"preAuthKey":{
-				"id":"2","key":"nodekey:newkey","user":{"id":"1","name":"alice"},
-				"reusable":true,"ephemeral":false,"used":false,"aclTags":["tag:server"],
-				"createdAt":"2024-03-01T00:00:00Z","expiration":"2024-06-01T00:00:00Z"
-			}}`)
-			return
-		}
-		fmt.Fprint(w, `{"preAuthKeys":[
-			{"id":"1","key":"nodekey:existing","user":{"id":"1","name":"alice"},
-			 "reusable":false,"ephemeral":false,"used":false,"aclTags":[],
-			 "createdAt":"2024-01-01T00:00:00Z","expiration":"2024-06-01T00:00:00Z"}
-		]}`)
-	})
-	mux.HandleFunc("/api/v1/preauthkey/expire", func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r)
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{}`)
-	})
-	mux.HandleFunc("/api/v1/node/register", func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r)
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Query().Get("key") == "hskey-authreq-failme00000000000000000000" {
-			w.WriteHeader(http.StatusInternalServerError)
-			fmt.Fprint(w, `{"message":"registration key not found"}`)
-			return
-		}
-		fmt.Fprintf(w, `{"node":{"id":"4","name":"new-machine","givenName":"new-machine","user":{"id":"1","name":%q}}}`, r.URL.Query().Get("user"))
+		var body clientv0.RegisterAuthRequestBody
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		hstest.Answer(w, http.StatusCreated, fakeNode("4", "new-machine", clientv0.OwnerUser{Id: body.UserId}, false))
 	})
 
-	client := hscl.NewUnix(hstest.Socket(t, mux))
+	client := hscl.NewUnix(hstest.Socket(t, recordRequests(&requests, mux)))
 	return client, &requests, &policy, &lastTags
 }
 
@@ -353,8 +361,8 @@ func TestRenameMachine(t *testing.T) {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 	last := (*requests)[len(*requests)-1]
-	if !strings.HasSuffix(last.URL.Path, "/rename/new-name") {
-		t.Errorf("unexpected upstream request path: %s", last.URL.Path)
+	if last.Method != http.MethodPatch || last.URL.Path != v0+"/nodes/1" || requestBody(t, last) != `{"name":"new-name"}` {
+		t.Errorf("unexpected upstream request: %s %s", last.Method, last.URL.Path)
 	}
 }
 
@@ -382,8 +390,8 @@ func TestRenameMachineRejectsInvalidName(t *testing.T) {
 				t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
 			}
 			for _, r := range (*requests)[before:] {
-				if strings.Contains(r.URL.Path, "/rename/") {
-					t.Errorf("invalid name reached headscale: %s", r.URL.Path)
+				if r.Method == http.MethodPatch {
+					t.Errorf("invalid name reached headscale: %s %s", r.Method, r.URL.Path)
 				}
 			}
 		})
@@ -489,7 +497,7 @@ func TestSetMachineTagsSkipsPolicyUpdateWhenTagAlreadyOwned(t *testing.T) {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 	for _, r := range *requests {
-		if r.URL.Path == "/api/v1/policy" && r.Method == http.MethodPut {
+		if r.URL.Path == v0+"/policy" && r.Method == http.MethodPut {
 			t.Fatal("SetPolicy should not be called when every tag is already in tagOwners")
 		}
 	}
@@ -553,7 +561,7 @@ func TestSetMachineRoutes(t *testing.T) {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 	last := (*requests)[len(*requests)-1]
-	if !strings.HasSuffix(last.URL.Path, "/approve_routes") {
+	if last.Method != http.MethodPut || last.URL.Path != v0+"/nodes/1/routes" {
 		t.Errorf("unexpected upstream request path: %s", last.URL.Path)
 	}
 }
@@ -564,12 +572,12 @@ func TestExpireMachine(t *testing.T) {
 		name     string
 		body     string
 		wantCode int
-		wantPath string
+		wantReq  string // method, path and body of the request to headscale
 	}{
-		{"no body expires now", "", http.StatusOK, "/api/v1/node/1/expire"},
-		{"mode now", `{"mode":"now"}`, http.StatusOK, "/api/v1/node/1/expire"},
-		{"disable", `{"mode":"disable"}`, http.StatusOK, "/api/v2/device/1/key"},
-		{"enable", `{"mode":"enable","expiry":"` + future + `"}`, http.StatusOK, "/api/v1/node/1/expire"},
+		{"no body expires now", "", http.StatusOK, "POST " + v0 + "/nodes/1/expire "},
+		{"mode now", `{"mode":"now"}`, http.StatusOK, "POST " + v0 + "/nodes/1/expire "},
+		{"disable", `{"mode":"disable"}`, http.StatusOK, "PATCH " + v0 + `/nodes/1 {"expiry":null}`},
+		{"enable", `{"mode":"enable","expiry":"` + future + `"}`, http.StatusOK, "PATCH " + v0 + `/nodes/1 {"expiry":"` + future + `"}`},
 		{"enable without expiry", `{"mode":"enable"}`, http.StatusBadRequest, ""},
 		{"enable in the past", `{"mode":"enable","expiry":"2020-01-01T00:00:00Z"}`, http.StatusBadRequest, ""},
 		{"unknown mode", `{"mode":"later"}`, http.StatusBadRequest, ""},
@@ -590,12 +598,12 @@ func TestExpireMachine(t *testing.T) {
 			if rec.Code != tt.wantCode {
 				t.Fatalf("status = %d, want %d: %s", rec.Code, tt.wantCode, rec.Body.String())
 			}
-			if tt.wantPath == "" {
+			if tt.wantReq == "" {
 				return
 			}
 			last := (*requests)[len(*requests)-1]
-			if last.URL.Path != tt.wantPath {
-				t.Errorf("upstream path = %s, want %s", last.URL.Path, tt.wantPath)
+			if got := last.Method + " " + last.URL.Path + " " + requestBody(t, last); got != tt.wantReq {
+				t.Errorf("upstream request = %s, want %s", got, tt.wantReq)
 			}
 		})
 	}
@@ -644,27 +652,20 @@ func TestDeleteMachineCascadesFunnelRoutesForInternalMachine(t *testing.T) {
 	h, org, users := newOrgTestHandlers(t, RoleOwner)
 	queries, user := h.queries, users[0]
 
+	alice := clientv0.OwnerUser{Id: "1", Name: "alice"}
+	funnel := fakeNode("2", "funnel-acme", clientv0.OwnerUser{Id: "2", Name: funnelproxy.AgentHeadscaleUserName}, true)
 	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v1/node", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"nodes":[
-			{"id":"1","name":"node1","givenName":"node1","ipAddresses":["100.64.0.1"],
-			 "user":{"id":"1","name":"alice"},"online":true,"createdAt":"2024-01-01T00:00:00Z"},
-			{"id":"2","name":"funnel-acme","givenName":"funnel-acme","ipAddresses":["100.64.0.2"],
-			 "user":{"id":"2","name":%q},"online":true,"createdAt":"2024-01-01T00:00:00Z"}
-		]}`, funnelproxy.AgentHeadscaleUserName)
+	mux.HandleFunc("GET "+v0+"/nodes", func(w http.ResponseWriter, r *http.Request) {
+		hstest.Answer(w, http.StatusOK, clientv0.NodeList{Nodes: []clientv0.Node{fakeNode("1", "node1", alice, true), funnel}})
 	})
 	var deletedNodeID string
-	mux.HandleFunc("/api/v1/node/2", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
+	mux.HandleFunc(v0+"/nodes/2", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
-			fmt.Fprintf(w, `{"node":{"id":"2","name":"funnel-acme","givenName":"funnel-acme",
-				"user":{"id":"2","name":%q},"online":true,"createdAt":"2024-01-01T00:00:00Z"}}`,
-				funnelproxy.AgentHeadscaleUserName)
+			hstest.Answer(w, http.StatusOK, funnel)
 			return
 		}
 		deletedNodeID = "2"
-		fmt.Fprint(w, `{}`)
+		w.WriteHeader(http.StatusNoContent)
 	})
 	client := hscl.NewUnix(hstest.Socket(t, mux))
 	h.hs = fakeHeadscaleClients{client: client}
@@ -707,25 +708,25 @@ func TestRegisterMachine(t *testing.T) {
 		name       string
 		body       string
 		wantStatus int
-		wantQuery  url.Values // only checked on 200
+		wantReq    string // registration key and user ID sent; only checked on 200
 	}{
 		{
 			name:       "bare token",
 			body:       `{"memberId":"{alice}","key":"abcdefghijklmnopqrstuvwx"}`,
 			wantStatus: http.StatusOK,
-			wantQuery:  url.Values{"user": {"alice"}, "key": {"hskey-authreq-abcdefghijklmnopqrstuvwx"}},
+			wantReq:    "hskey-authreq-abcdefghijklmnopqrstuvwx " + `{"userId":"1"}`,
 		},
 		{
 			name:       "already prefixed key",
 			body:       `{"memberId":"{bob}","key":"hskey-authreq-abcdefghijklmnopqrstuvwx"}`,
 			wantStatus: http.StatusOK,
-			wantQuery:  url.Values{"user": {"bob"}, "key": {"hskey-authreq-abcdefghijklmnopqrstuvwx"}},
+			wantReq:    "hskey-authreq-abcdefghijklmnopqrstuvwx " + `{"userId":"2"}`,
 		},
 		{
 			name:       "full registration URL",
 			body:       `{"memberId":"{alice}","key":"https://hs.example.test/register/abcdefghijklmnopqrstuvwx"}`,
 			wantStatus: http.StatusOK,
-			wantQuery:  url.Values{"user": {"alice"}, "key": {"hskey-authreq-abcdefghijklmnopqrstuvwx"}},
+			wantReq:    "hskey-authreq-abcdefghijklmnopqrstuvwx " + `{"userId":"1"}`,
 		},
 		{
 			name:       "missing member",
@@ -769,10 +770,11 @@ func TestRegisterMachine(t *testing.T) {
 			if rec.Code != tc.wantStatus {
 				t.Fatalf("status = %d, want %d: %s", rec.Code, tc.wantStatus, rec.Body.String())
 			}
-			if tc.wantQuery != nil {
+			if tc.wantReq != "" {
 				last := (*requests)[len(*requests)-1]
-				if got := last.URL.Query(); got.Get("user") != tc.wantQuery.Get("user") || got.Get("key") != tc.wantQuery.Get("key") {
-					t.Errorf("upstream query = %v, want %v", got, tc.wantQuery)
+				key := strings.TrimSuffix(strings.TrimPrefix(last.URL.Path, v0+"/auth-requests/"), "/register")
+				if got := key + " " + requestBody(t, last); got != tc.wantReq {
+					t.Errorf("upstream request = %s, want %s", got, tc.wantReq)
 				}
 			}
 		})

@@ -159,7 +159,7 @@ func headscaleWithUsers(t *testing.T, names ...string) (*hscl.Client, map[string
 			t.Fatalf("CreateUser(%q): %v", name, err)
 		}
 		ids[name] = user.ID
-		if _, err := client.RegisterNode(t.Context(), name, hstest.PendingNode(t, sock, name, name+"-laptop")); err != nil {
+		if _, err := client.RegisterNode(t.Context(), user.ID, hstest.PendingNode(t, sock, name+"-laptop")); err != nil {
 			t.Fatalf("RegisterNode(%q): %v", name, err)
 		}
 	}

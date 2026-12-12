@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	clientv1 "github.com/juanfont/headscale/gen/client/v1"
+	clientv0 "github.com/juanfont/headscale/gen/client/headscale/v0"
 	"github.com/juanfont/headscale/hscontrol"
 	hsconfig "github.com/juanfont/headscale/hscontrol/config"
 	"github.com/juanfont/headscale/hscontrol/types"
@@ -35,7 +35,7 @@ func Headscale(t testing.TB) string {
 	v6 := netip.MustParsePrefix("fd7a:115c:a1e0::/48")
 	sock := filepath.Join(dir, "hs.sock")
 	def := hsconfig.Default()
-	app, err := hscontrol.NewHeadscale(&types.Config{
+	app, err := hscontrol.NewHeadscale(t.Context(), &types.Config{
 		ServerURL: "http://127.0.0.1",
 		Addr:      "127.0.0.1:0",
 		Noise:     types.NoiseConfig{PrivateKeyPath: filepath.Join(dir, "noise_private.key")},
@@ -50,7 +50,7 @@ func Headscale(t testing.TB) string {
 		},
 		Log:                  def.Log,
 		TLS:                  def.TLS,
-		PreAuthKeys:          def.PreAuthKeys,
+		Credentials:          def.Credentials,
 		CLI:                  def.CLI,
 		UnixSocket:           sock,
 		UnixSocketPermission: 0o770,
@@ -88,7 +88,7 @@ func Headscale(t testing.TB) string {
 	client := socketClient(sock)
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		resp, err := client.Get("http://local/api/v1/health")
+		resp, err := client.Get("http://local/api/headscale/v0/health")
 		if err == nil {
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
@@ -107,27 +107,29 @@ func Headscale(t testing.TB) string {
 	}
 }
 
-// PendingNode leaves a machine named name waiting to be registered to user,
-// as `tailscale up --login-server=...` does, on the headscale serving sock.
+// PendingNode leaves a machine named name waiting to be registered, as
+// `tailscale up --login-server=...` does, on the headscale serving sock.
 // It returns the registration key hscl.Client.RegisterNode takes.
-func PendingNode(t testing.TB, sock, user, name string, routes ...string) string {
+func PendingNode(t testing.TB, sock, name string, routes ...string) string {
 	t.Helper()
-	api, err := clientv1.NewClientWithResponses("http://local", clientv1.WithHTTPClient(socketClient(sock)))
+	api, err := clientv0.NewClientWithResponses("http://local/", clientv0.WithHTTPClient(socketClient(sock)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := types.MustAuthID().String()
-	resp, err := api.DebugCreateNodeWithResponse(t.Context(), clientv1.DebugCreateNodeJSONRequestBody{
-		User:   &user,
-		Key:    &key,
-		Name:   &name,
-		Routes: &routes,
+	if routes == nil {
+		routes = []string{}
+	}
+	key := types.MustAuthID().Raw()
+	resp, err := api.CreateDebugNodeWithResponse(t.Context(), clientv0.CreateDebugNodeJSONRequestBody{
+		AuthId:   key,
+		Hostname: name,
+		Routes:   routes,
 	})
 	if err != nil {
-		t.Fatalf("DebugCreateNode: %v", err)
+		t.Fatalf("CreateDebugNode: %v", err)
 	}
-	if resp.StatusCode() != http.StatusOK {
-		t.Fatalf("DebugCreateNode: %s: %s", resp.Status(), resp.Body)
+	if _, err := resp.Result(); err != nil {
+		t.Fatalf("CreateDebugNode: %v: %s", err, resp.Body)
 	}
 	return key
 }

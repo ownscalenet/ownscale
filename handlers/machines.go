@@ -163,7 +163,7 @@ func (h *Handlers) RegisterMachine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	node, err := client.RegisterNode(r.Context(), hsUser.Name, key)
+	node, err := client.RegisterNode(r.Context(), hsUser.ID, key)
 	if err != nil {
 		h.serverError(w, r, err)
 		return

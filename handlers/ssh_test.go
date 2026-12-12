@@ -2,10 +2,13 @@ package handlers
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
+
+	clientv0 "github.com/juanfont/headscale/gen/client/headscale/v0"
+	"github.com/oapi-codegen/nullable"
 
 	"github.com/ownscalenet/ownscale/db/sqlcgen"
 	"github.com/ownscalenet/ownscale/hscl"
@@ -41,7 +44,7 @@ func TestCreateSSHSession(t *testing.T) {
 	}
 	want := sshSessionResponse{
 		ControlURL:  "https://acme." + testBaseDomain,
-		AuthKey:     "nodekey:newkey",
+		AuthKey:     "hskey-auth-newkey-secret",
 		AuthKeyID:   "2",
 		Hostname:    "alice-console-ssh",
 		Target:      "100.64.0.1",
@@ -80,21 +83,27 @@ func TestCreateSSHSessionRejects(t *testing.T) {
 // TestCreateSSHSessionUnreachableMachine covers the states a session can't
 // be opened in, which the shared fake headscale has no nodes for.
 func TestCreateSSHSessionUnreachableMachine(t *testing.T) {
+	alice := clientv0.OwnerUser{Id: "1", Name: "alice"}
+	offline := fakeNode("1", "n", alice, false)
+	offline.Addresses = []string{"100.64.0.1"}
+	expired := fakeNode("1", "n", alice, true)
+	expired.Addresses = []string{"100.64.0.1"}
+	expired.Expiry = nullable.NewNullableWithValue(time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC))
+	expired.Expired = true
 	tests := []struct {
 		name string
-		node string
+		node clientv0.Node
 	}{
-		{"offline", `{"id":"1","name":"n","givenName":"n","ipAddresses":["100.64.0.1"],"user":{"id":"1","name":"alice"},"online":false}`},
-		{"expired", `{"id":"1","name":"n","givenName":"n","ipAddresses":["100.64.0.1"],"user":{"id":"1","name":"alice"},"online":true,"expiry":"2020-01-01T00:00:00Z"}`},
-		{"no address", `{"id":"1","name":"n","givenName":"n","ipAddresses":[],"user":{"id":"1","name":"alice"},"online":true}`},
+		{"offline", offline},
+		{"expired", expired},
+		{"no address", fakeNode("1", "n", alice, true)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h, org, owner, _ := sshTestOrg(t)
 			mux := http.NewServeMux()
-			mux.HandleFunc("/api/v1/node/{id}", func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				fmt.Fprintf(w, `{"node":%s}`, tt.node)
+			mux.HandleFunc(v0+"/nodes/{id}", func(w http.ResponseWriter, _ *http.Request) {
+				hstest.Answer(w, http.StatusOK, tt.node)
 			})
 			client := hscl.NewUnix(hstest.Socket(t, mux))
 

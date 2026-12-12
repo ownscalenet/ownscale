@@ -171,14 +171,14 @@ var challengeResolvers = []string{"1.1.1.1:53", "8.8.8.8:53"}
 // listening on 127.0.0.1:p.port. DNS and OIDC settings come from p.hsCfg,
 // ownscale's stored config. The org data directory (dataDir/subdomain) is
 // created if absent.
-func createHeadscale(p headscaleParams) (_ *hscontrol.Headscale, err error) {
+func createHeadscale(ctx context.Context, p headscaleParams) (_ *hscontrol.Headscale, err error) {
 	defer derrors.Wrap(&err, "createHeadscale(%q)", p.subdomain)
 
 	cfg, err := headscaleConfig(p)
 	if err != nil {
 		return nil, err
 	}
-	return hscontrol.NewHeadscale(cfg)
+	return hscontrol.NewHeadscale(ctx, cfg)
 }
 
 // headscaleConfig builds the headscale configuration for p.subdomain,
@@ -250,10 +250,10 @@ func headscaleConfig(p headscaleParams) (*types.Config, error) {
 			Scope:          []string{"openid", "profile", "email", "offline_access", oidcprovider.ScopeGroups},
 			AllowedDomains: hsCfg.OIDC.AllowedDomains,
 			AllowedGroups:  hsCfg.OIDC.AllowedGroups,
-			AllowedUsers:   hsCfg.OIDC.AllowedUsers,
+			AllowedEmails:  hsCfg.OIDC.AllowedUsers,
 			// ownscale trusts the email each login provider reports, which
 			// ownscale's OIDC provider passes on, verified or not.
-			EmailVerifiedRequired: false,
+			RequireVerifiedEmail: false,
 			PKCE: types.PKCEConfig{
 				Enabled: true,
 				Method:  "S256",
@@ -271,7 +271,7 @@ func headscaleConfig(p headscaleParams) (*types.Config, error) {
 	// Keep headscale's defaults for settings ownscale doesn't choose, where a
 	// zero value would be wrong (e.g. an immediately expiring register cache).
 	def := hsconfig.Default()
-	cfg.PreAuthKeys = def.PreAuthKeys
+	cfg.Credentials = def.Credentials
 	cfg.CLI = def.CLI
 	cfg.TLS = def.TLS
 	cfg.Tuning.RegisterCacheExpiration = def.Tuning.RegisterCacheExpiration

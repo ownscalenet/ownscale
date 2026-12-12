@@ -101,7 +101,7 @@ type Service struct {
 
 	// createFn defaults to createHeadscale; override in tests to skip
 	// real headscale startup.
-	createFn func(p headscaleParams) (*hscontrol.Headscale, error)
+	createFn func(ctx context.Context, p headscaleParams) (*hscontrol.Headscale, error)
 }
 
 func (s *Service) orgLock(subdomain string) *sync.Mutex {
@@ -787,7 +787,7 @@ func (s *Service) launch(ctx context.Context, orgID, subdomain string, port int,
 	if err != nil {
 		return nil, err
 	}
-	app, err := s.createFn(headscaleParams{
+	app, err := s.createFn(ctx, headscaleParams{
 		orgID:      orgID,
 		dataDir:    s.cfg.DataDir,
 		subdomain:  subdomain,
@@ -807,8 +807,10 @@ func (s *Service) launch(ctx context.Context, orgID, subdomain string, port int,
 
 	// TODO: it's not nice to call this internal state method. hscl has the same
 	// function to set&get the policy over API.
+	// UpdatePolicy also puts the policy in force: NewHeadscale already loaded
+	// the stored one.
 	if _, err := app.GetState().GetPolicy(); err != nil {
-		if _, err := app.GetState().SetPolicyInDB(DefaultACLPolicy); err != nil {
+		if _, _, err := app.GetState().UpdatePolicy([]byte(DefaultACLPolicy)); err != nil {
 			s.logger.Warn("seed default ACL policy", "subdomain", subdomain, "error", err)
 		}
 	}

@@ -2,11 +2,12 @@ package handlers
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	clientv0 "github.com/juanfont/headscale/gen/client/headscale/v0"
 
 	"github.com/ownscalenet/ownscale/hscl"
 	"github.com/ownscalenet/ownscale/hscl/hstest"
@@ -16,43 +17,29 @@ import (
 // failing "tests" entry.
 const failingPolicy = `{"tests":[{"src":"alice@","deny":["10.0.0.2:22"]}]}`
 
-// rejectPolicy writes headscale's v1 error body for a policy whose tests fail.
+// rejectPolicy writes headscale's refusal of a policy whose tests fail.
 func rejectPolicy(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusBadRequest)
-	fmt.Fprint(w, `{"code":3,"message":"setting policy: test(s) failed:\nalice@ -> 10.0.0.2:22: expected DENIED, got ALLOWED","details":[]}`)
+	hstest.Answer(w, http.StatusUnprocessableEntity, clientv0.Problem{
+		Status: http.StatusUnprocessableEntity,
+		Code:   clientv0.ProblemCodePolicyInvalid,
+		Detail: "The policy is not valid",
+		Details: map[string]any{
+			"failedTests": []map[string]any{{"kind": "acl", "index": 0, "src": "alice@", "dst": "10.0.0.2:22", "want": "deny", "got": "accept"}},
+		},
+	})
 }
 
-// newFakePolicyServer builds a fake implementing headscale's
-// policy endpoints (GET/PUT /api/v1/policy and POST /api/v1/policy/check)
-// backed by an in-memory policy string, and a *hscl.Client pointed at it.
-// It rejects failingPolicy.
+// newFakePolicyServer builds a fake implementing headscale's policy
+// endpoints backed by an in-memory policy string, and a *hscl.Client
+// pointed at it. It rejects failingPolicy.
 func newFakePolicyServer(t *testing.T, initial string) (*hscl.Client, *string) {
 	t.Helper()
 	policy := initial
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v1/policy/check", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Policy string `json:"policy"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		if body.Policy == failingPolicy {
-			rejectPolicy(w)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{}`)
-	})
-	mux.HandleFunc("/api/v1/policy", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.Method {
-		case http.MethodGet:
-			fmt.Fprintf(w, `{"policy":%s}`, jsonQuote(policy))
-		case http.MethodPut:
-			var body struct {
-				Policy string `json:"policy"`
-			}
+	mux.HandleFunc(v0+"/policy", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			var body clientv0.SetPolicyBody
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				w.WriteHeader(http.StatusBadRequest)
 				return
@@ -61,11 +48,11 @@ func newFakePolicyServer(t *testing.T, initial string) (*hscl.Client, *string) {
 				rejectPolicy(w)
 				return
 			}
-			policy = body.Policy
-			fmt.Fprintf(w, `{"policy":%s}`, jsonQuote(policy))
-		default:
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			if r.URL.Query().Get("dryRun") != "true" {
+				policy = body.Policy
+			}
 		}
+		hstest.Answer(w, http.StatusOK, clientv0.Policy{Mode: "database", Policy: policy})
 	})
 	return hscl.NewUnix(hstest.Socket(t, mux)), &policy
 }
@@ -184,8 +171,8 @@ func TestAccessControlPolicyTests(t *testing.T) {
 		wantError  string
 	}{
 		{"check passes", RoleOwner, `{"acls":[]}`, true, http.StatusOK, ""},
-		{"check shows the failing test", RoleOwner, failingPolicy, true, http.StatusBadRequest, "alice@ -> 10.0.0.2:22: expected DENIED"},
-		{"save shows the failing test", RoleOwner, failingPolicy, false, http.StatusBadRequest, "alice@ -> 10.0.0.2:22: expected DENIED"},
+		{"check shows the failing test", RoleOwner, failingPolicy, true, http.StatusBadRequest, "alice@ -> 10.0.0.2:22: want deny, got accept"},
+		{"save shows the failing test", RoleOwner, failingPolicy, false, http.StatusBadRequest, "alice@ -> 10.0.0.2:22: want deny, got accept"},
 		{"check rejects invalid HuJSON", RoleOwner, `{{{`, true, http.StatusBadRequest, "invalid HuJSON"},
 		{"check needs a manager", RoleMember, `{"acls":[]}`, true, http.StatusForbidden, ""},
 	}

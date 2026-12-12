@@ -1,3 +1,5 @@
+import type { Page } from '@playwright/test'
+import type { AuthKeysResponse } from '../../../frontend/src/api'
 import { expect, test } from './support/account'
 import { ownMemberID } from './support/realMachine'
 import { confirmDialog } from './support/confirm'
@@ -9,7 +11,16 @@ function uniqueTag(): string {
   return `tag:e2e-${Date.now()}`
 }
 
-test('creating, expiring and deleting a tag-only pre-auth key', async ({ page }) => {
+// expectRevoked checks that headscale lists the key with tag as revoked.
+async function expectRevoked(page: Page, tag: string) {
+  const res = await page.request.get('/api/auth-keys')
+  expect(res.ok()).toBe(true)
+  const { authKeys } = (await res.json()) as AuthKeysResponse
+  const key = authKeys.find((k) => k.aclTags?.includes(tag))
+  expect(key?.revoked).toBe(true)
+}
+
+test('creating and revoking a tag-only pre-auth key', async ({ page }) => {
   const tag = uniqueTag()
   await page.goto('/pre-auth-keys')
   await expect(page.getByRole('heading', { name: 'Pre-auth Keys' })).toBeVisible()
@@ -28,20 +39,15 @@ test('creating, expiring and deleting a tag-only pre-auth key', async ({ page })
   await expect(row).toBeVisible()
   await expect(row.getByText('(Tag Only)')).toBeVisible()
 
-  await row.getByRole('button', { name: 'Expire Key' }).click()
-  await confirmDialog(page, 'Expire key')
-  await expect(row.getByText('Expired')).toBeVisible()
-
-  await row.getByRole('button', { name: 'Delete' }).click()
-  await confirmDialog(page, 'Delete key')
-  await expect(row).toBeHidden()
-  // The key must be gone from headscale, not just from the page.
-  const res = await page.request.get('/api/auth-keys')
-  expect(res.ok()).toBe(true)
-  expect(await res.text()).not.toContain(tag)
+  await row.getByRole('button', { name: 'Revoke' }).click()
+  await confirmDialog(page, 'Revoke key')
+  await expect(row.getByText('Revoked')).toBeVisible()
+  await expect(row.getByRole('button', { name: 'Revoke' })).toBeDisabled()
+  // The key must be revoked in headscale, not just on the page.
+  await expectRevoked(page, tag)
 })
 
-test('creating and expiring a reusable, ephemeral pre-auth key for a real user', async ({
+test('creating and revoking a reusable, ephemeral pre-auth key for a real user', async ({
   page,
 }) => {
   const tag = uniqueTag()
@@ -65,14 +71,8 @@ test('creating and expiring a reusable, ephemeral pre-auth key for a real user',
   await expect(row).toBeVisible()
   await expect(row.getByRole('cell', { name: 'Yes' }).first()).toBeVisible()
 
-  await row.getByRole('button', { name: 'Expire Key' }).click()
-  await confirmDialog(page, 'Expire key')
-  await expect(row.getByText('Expired')).toBeVisible()
-
-  await row.getByRole('button', { name: 'Delete' }).click()
-  await confirmDialog(page, 'Delete key')
-  await expect(row).toBeHidden()
-  const res = await page.request.get('/api/auth-keys')
-  expect(res.ok()).toBe(true)
-  expect(await res.text()).not.toContain(tag)
+  await row.getByRole('button', { name: 'Revoke' }).click()
+  await confirmDialog(page, 'Revoke key')
+  await expect(row.getByText('Revoked')).toBeVisible()
+  await expectRevoked(page, tag)
 })

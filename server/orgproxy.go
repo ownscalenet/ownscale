@@ -93,24 +93,23 @@ func (s *orgProxy) serve(w http.ResponseWriter, r *http.Request, subdomain strin
 // which isn't subject to CORS.
 const keyPath = "/key"
 
-// handleKeyCORS allows the console origin to fetch GET /key, answering a
-// preflight itself. It reports whether the request is fully handled.
+// handleKeyCORS answers the console origin's preflight of /key. headscale
+// itself lets any origin GET /key, so setting the header on a GET too would
+// send two values, which browsers refuse. It reports whether the request is
+// fully handled.
 func (s *orgProxy) handleKeyCORS(w http.ResponseWriter, r *http.Request) bool {
 	if r.URL.Path != keyPath {
 		return false
 	}
 	console := "https://" + orgs.ConsoleDomain(s.baseDomain)
 	w.Header().Add("Vary", "Origin")
-	if r.Header.Get("Origin") != console {
+	if r.Header.Get("Origin") != console || r.Method != http.MethodOptions {
 		return false
 	}
 	w.Header().Set("Access-Control-Allow-Origin", console)
-	if r.Method == http.MethodOptions {
-		w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
-		w.WriteHeader(http.StatusNoContent)
-		return true
-	}
-	return false
+	w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
+	w.WriteHeader(http.StatusNoContent)
+	return true
 }
 
 // proxyRecorder records the status a proxied request got. ReverseProxy

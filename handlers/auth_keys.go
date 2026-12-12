@@ -86,6 +86,13 @@ func (h *Handlers) CreateAuthKey(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// headscale refuses a key with a tag the policy has no owner for.
+	if len(req.ACLTags) > 0 {
+		if err := ensureTagOwners(r.Context(), client, req.ACLTags); err != nil {
+			h.writeError(w, http.StatusBadRequest, "failed to update ACL policy for new tags: "+err.Error())
+			return
+		}
+	}
 	var hsUserID string
 	if req.MemberID != "" {
 		hsUser, ok := h.requireMemberHeadscaleUser(w, r, client, org, req.MemberID)
@@ -109,32 +116,17 @@ func (h *Handlers) CreateAuthKey(w http.ResponseWriter, r *http.Request) {
 	h.writeJSON(w, http.StatusOK, map[string]any{"authKey": key})
 }
 
-// ExpireAuthKey handles POST /api/auth-keys/{id}/expire.
+// RevokeAuthKey handles DELETE /api/auth-keys/{id}: the key stops working,
+// and headscale keeps listing it as revoked for a while.
 // RequireHeadscaleClient guarantees the client is reachable.
-func (h *Handlers) ExpireAuthKey(w http.ResponseWriter, r *http.Request) {
+func (h *Handlers) RevokeAuthKey(w http.ResponseWriter, r *http.Request) {
 	client, _ := headscaleClientFromContext(r)
 	id := r.PathValue("id")
 	if !h.requireKeyAccess(w, r, client, id) {
 		return
 	}
 
-	if err := client.ExpirePreAuthKey(r.Context(), id); err != nil {
-		h.serverError(w, r, err)
-		return
-	}
-	h.writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-}
-
-// DeleteAuthKey handles DELETE /api/auth-keys/{id}.
-// RequireHeadscaleClient guarantees the client is reachable.
-func (h *Handlers) DeleteAuthKey(w http.ResponseWriter, r *http.Request) {
-	client, _ := headscaleClientFromContext(r)
-	id := r.PathValue("id")
-	if !h.requireKeyAccess(w, r, client, id) {
-		return
-	}
-
-	if err := client.DeletePreAuthKey(r.Context(), id); err != nil {
+	if err := client.RevokePreAuthKey(r.Context(), id); err != nil {
 		h.serverError(w, r, err)
 		return
 	}

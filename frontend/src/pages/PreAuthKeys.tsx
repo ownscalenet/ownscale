@@ -1,9 +1,8 @@
 import { RelativeTime } from '../components/RelativeTime'
-import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { deleteAuthKey, expireAuthKey, errorMessage, listAuthKeys, type PreAuthKey } from '../api'
+import { errorMessage, listAuthKeys, revokeAuthKey, type PreAuthKey } from '../api'
 import { usePageTitle } from '../hooks/usePageTitle'
 import { useConfirm } from '../lib/confirm'
 import CreateAuthKeyDialog from '../components/CreateAuthKeyDialog'
@@ -15,7 +14,7 @@ const TAG_ONLY = '__tag_only__'
 // isExpired uses the server's verdict on the expiration rather than
 // comparing it with this browser's clock, which may be off.
 function isExpired(k: PreAuthKey): boolean {
-  return (k.used && !k.reusable) || k.expired
+  return (k.used && !k.reusable) || k.expired || k.revoked
 }
 
 function isActive(k: PreAuthKey): boolean {
@@ -128,7 +127,7 @@ export default function PreAuthKeys() {
             >
               <option value="">Any status</option>
               <option value="active">Active</option>
-              <option value="expired">Used / Expired</option>
+              <option value="expired">Used / Expired / Revoked</option>
               <option value="reusable">Reusable</option>
               <option value="ephemeral">Ephemeral</option>
             </select>
@@ -206,37 +205,24 @@ function AuthKeyRow({
 }) {
   const confirm = useConfirm()
   const onError = (err: unknown) => reportError(errorMessage(err))
-  const expire = useMutation({
-    mutationFn: () => expireAuthKey(k.id),
+  const revoke = useMutation({
+    mutationFn: () => revokeAuthKey(k.id),
     onSuccess: onChange,
     onError,
   })
-  const remove = useMutation({
-    mutationFn: () => deleteAuthKey(k.id),
-    onSuccess: onChange,
-    onError,
-  })
-  const busy = expire.isPending || remove.isPending
   const expired = isExpired(k)
 
-  const handleExpire = async () => {
+  const handleRevoke = async () => {
     const ok = await confirm({
-      title: 'Expire pre-auth key',
-      consequences: ['It will no longer be usable to register new devices.'],
-      confirmLabel: 'Expire key',
+      title: 'Revoke pre-auth key',
+      consequences: [
+        'It will no longer be usable to register new devices.',
+        "Devices that joined with it stay. This can't be undone.",
+      ],
+      confirmLabel: 'Revoke key',
       tone: 'danger',
     })
-    if (ok) expire.mutate()
-  }
-
-  const handleDelete = async () => {
-    const ok = await confirm({
-      title: 'Delete pre-auth key',
-      consequences: ["This can't be undone."],
-      confirmLabel: 'Delete key',
-      tone: 'danger',
-    })
-    if (ok) remove.mutate()
+    if (ok) revoke.mutate()
   }
 
   return (
@@ -257,7 +243,9 @@ function AuthKeyRow({
       <td>{k.reusable ? 'Yes' : 'No'}</td>
       <td>{k.ephemeral ? 'Yes' : 'No'}</td>
       <td className="whitespace-nowrap">
-        {expired ? (
+        {k.revoked ? (
+          <span className="badge badge-error badge-sm">Revoked</span>
+        ) : expired ? (
           <span className="badge badge-error badge-sm">Expired</span>
         ) : k.expiration ? (
           <RelativeTime value={k.expiration} />
@@ -269,19 +257,10 @@ function AuthKeyRow({
         <button
           type="button"
           className="btn btn-sm btn-ghost text-error"
-          disabled={expired || busy}
-          onClick={() => void handleExpire()}
+          disabled={k.revoked || revoke.isPending}
+          onClick={() => void handleRevoke()}
         >
-          Expire Key
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost text-error"
-          disabled={busy}
-          onClick={() => void handleDelete()}
-        >
-          <Trash2 className="size-3.5" aria-hidden="true" />
-          Delete
+          Revoke
         </button>
       </td>
     </tr>

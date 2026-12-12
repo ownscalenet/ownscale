@@ -6,12 +6,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"time"
 
 	"github.com/juanfont/headscale/cmd/headscale/cli"
+	"github.com/juanfont/headscale/cmd/headscale/cli/command"
 	"github.com/peterbourgon/ff/v4"
-	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
 
 	"github.com/ownscalenet/ownscale/orgs"
 )
@@ -43,17 +41,11 @@ func newHeadscaleCommand(parent *ff.FlagSet) *ff.Command {
 					"try waking it up by logging in the console "+
 					"or connecting a machine on the tailnet", sock)
 			}
-			// No config file: headscale's CLI reads these via viper.
-			if err := os.Setenv("HEADSCALE_UNIX_SOCKET", sock); err != nil {
-				return err
-			}
-			if err := os.Setenv("HEADSCALE_DISABLE_CHECK_UPDATES", "true"); err != nil {
-				return err
-			}
-			log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.RFC3339})
-			// cli.Execute runs cobra on os.Args and exits the process on error.
-			os.Args = append([]string{"headscale"}, args[1:]...)
-			cli.Execute()
+			// No config file: headscale's CLI reads the socket from the
+			// environment. Env.Releases stays nil, so it checks for no update.
+			env := command.OSEnv()
+			env.Environ = append(env.Environ, "HEADSCALE_UNIX_SOCKET="+sock)
+			os.Exit(command.Run(cli.Tree(), args[1:], env))
 			return nil
 		},
 	}

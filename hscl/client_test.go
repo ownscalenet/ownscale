@@ -35,10 +35,14 @@ func newTestClient(t *testing.T) (*Client, string) {
 	return c, sock
 }
 
-// registerNode registers a machine named name to user.
+// registerNode registers a machine named name to the user named user.
 func registerNode(t *testing.T, c *Client, sock, user, name string, routes ...string) Node {
 	t.Helper()
-	node, err := c.RegisterNode(t.Context(), user, hstest.PendingNode(t, sock, user, name, routes...))
+	u, ok := userByName(t, c, user)
+	if !ok {
+		t.Fatalf("no user %q", user)
+	}
+	node, err := c.RegisterNode(t.Context(), u.ID, hstest.PendingNode(t, sock, name, routes...))
 	if err != nil {
 		t.Fatalf("RegisterNode(%q): %v", name, err)
 	}
@@ -112,7 +116,7 @@ func TestNodes(t *testing.T) {
 
 	node := registerNode(t, c, sock, "alice", "laptop", "10.0.0.0/24")
 	if node.ID == "" || node.Name != "laptop" || node.GivenName != "laptop" || len(node.IPAddresses) != 2 ||
-		node.RegisterMethod != "REGISTER_METHOD_CLI" || node.CreatedAt == "" {
+		node.RegisterMethod != "cli" || node.CreatedAt == "" {
 		t.Errorf("RegisterNode = %+v", node)
 	}
 	if node.User == nil || node.User.ID != alice.ID {
@@ -219,22 +223,15 @@ func TestPreAuthKeys(t *testing.T) {
 				t.Fatal("created key not listed")
 			}
 
-			if err := c.ExpirePreAuthKey(t.Context(), key.ID); err != nil {
-				t.Fatalf("ExpirePreAuthKey: %v", err)
+			if err := c.RevokePreAuthKey(t.Context(), key.ID); err != nil {
+				t.Fatalf("RevokePreAuthKey: %v", err)
 			}
-			expired, _ := listed()
-			if got, err := time.Parse(time.RFC3339, expired.Expiration); err != nil || got.After(time.Now()) {
-				t.Errorf("expiration after ExpirePreAuthKey = %q, want a past time", expired.Expiration)
+			revoked, ok := listed()
+			if !ok {
+				t.Fatal("revoked key not listed")
 			}
-			if !expired.Expired {
-				t.Error("expired = false after ExpirePreAuthKey")
-			}
-
-			if err := c.DeletePreAuthKey(t.Context(), key.ID); err != nil {
-				t.Fatalf("DeletePreAuthKey: %v", err)
-			}
-			if _, ok := listed(); ok {
-				t.Error("deleted key still listed")
+			if !revoked.Revoked || revoked.Expired {
+				t.Errorf("after RevokePreAuthKey: revoked = %v, expired = %v, want true, false", revoked.Revoked, revoked.Expired)
 			}
 		})
 	}

@@ -40,8 +40,7 @@ func TestRoleAccessToMachinesAndKeys(t *testing.T) {
 		createKey = func(body string) endpoint {
 			return endpoint{func(h *Handlers) http.HandlerFunc { return h.CreateAuthKey }, http.MethodPost, "", body}
 		}
-		expireKey = endpoint{func(h *Handlers) http.HandlerFunc { return h.ExpireAuthKey }, http.MethodPost, "1", ""}
-		deleteKey = endpoint{func(h *Handlers) http.HandlerFunc { return h.DeleteAuthKey }, http.MethodDelete, "1", ""}
+		revokeKey = endpoint{func(h *Handlers) http.HandlerFunc { return h.RevokeAuthKey }, http.MethodDelete, "1", ""}
 	)
 
 	tests := []struct {
@@ -71,11 +70,9 @@ func TestRoleAccessToMachinesAndKeys(t *testing.T) {
 		{"member creates tagged key", RoleMember, "1", createKey(`{"memberId":"{self}","aclTags":["tag:server"],"expiryDays":1}`), http.StatusForbidden},
 		{"member creates key for other", RoleMember, "2", createKey(`{"memberId":"{other}","expiryDays":1}`), http.StatusForbidden},
 		{"admin creates tag-only key", RoleAdmin, "2", createKey(`{"aclTags":["tag:server"],"expiryDays":1}`), http.StatusOK},
-		{"member expires own key", RoleMember, "1", expireKey, http.StatusOK},
-		{"member expires other's key", RoleMember, "2", expireKey, http.StatusForbidden},
-		{"member deletes own key", RoleMember, "1", deleteKey, http.StatusOK},
-		{"member deletes other's key", RoleMember, "2", deleteKey, http.StatusForbidden},
-		{"admin deletes other's key", RoleAdmin, "2", deleteKey, http.StatusOK},
+		{"member revokes own key", RoleMember, "1", revokeKey, http.StatusOK},
+		{"member revokes other's key", RoleMember, "2", revokeKey, http.StatusForbidden},
+		{"admin revokes other's key", RoleAdmin, "2", revokeKey, http.StatusOK},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

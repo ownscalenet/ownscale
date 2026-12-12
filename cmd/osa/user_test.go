@@ -133,8 +133,8 @@ func TestDeleteUser(t *testing.T) {
 				t.Fatalf("CreateUser(%q): %v", name, err)
 			}
 			hsUserIDs[name] = hsUser.ID
-			key := hstest.PendingNode(t, sock, name, name+"-laptop")
-			if _, err := client.RegisterNode(t.Context(), name, key); err != nil {
+			key := hstest.PendingNode(t, sock, name+"-laptop")
+			if _, err := client.RegisterNode(t.Context(), hsUser.ID, key); err != nil {
 				t.Fatalf("RegisterNode(%q): %v", name, err)
 			}
 		}

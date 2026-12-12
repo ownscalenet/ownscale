@@ -23,6 +23,8 @@ import (
 	"testing"
 	"time"
 
+	clientv0 "github.com/juanfont/headscale/gen/client/headscale/v0"
+
 	"github.com/ownscalenet/ownscale/config"
 	"github.com/ownscalenet/ownscale/db/sqlcgen"
 	"github.com/ownscalenet/ownscale/hscl"
@@ -290,75 +292,62 @@ func TestServeHTTPLimitsFromConfig(t *testing.T) {
 type fakeHeadscale struct {
 	mu          sync.Mutex
 	createdUser bool
-	keyBodies   []createKeyBody
-	deletedKeys []string
-}
-
-type createKeyBody struct {
-	User       string    `json:"user"`
-	Reusable   bool      `json:"reusable"`
-	Expiration time.Time `json:"expiration"`
+	keyBodies   []clientv0.CreateAuthKeyBody
+	revokedKeys []string
 }
 
 // newFakeUserPreAuthKeyServer builds a fake implementing headscale's user
-// and pre-auth key endpoints. existingUsers is the GET /api/v1/user response.
-func newFakeUserPreAuthKeyServer(t *testing.T, existingUsers string) (*hscl.Client, *fakeHeadscale) {
+// and auth key endpoints. existingUsers is the GET users answer.
+func newFakeUserPreAuthKeyServer(t *testing.T, existingUsers ...clientv0.User) (*hscl.Client, *fakeHeadscale) {
 	t.Helper()
 	f := &fakeHeadscale{}
+	const v0 = "/api/headscale/v0"
 	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v1/user", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.Method == http.MethodPost {
-			f.mu.Lock()
-			f.createdUser = true
-			f.mu.Unlock()
-			fmt.Fprint(w, `{"user":{"id":"99","name":"ownscale-agent"}}`)
-			return
-		}
-		fmt.Fprint(w, existingUsers)
+	mux.HandleFunc("GET "+v0+"/users", func(w http.ResponseWriter, r *http.Request) {
+		hstest.Answer(w, http.StatusOK, clientv0.UserList{Users: existingUsers})
 	})
-	mux.HandleFunc("/api/v1/preauthkey", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
+	mux.HandleFunc("POST "+v0+"/users", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
-		defer f.mu.Unlock()
-		if r.Method == http.MethodDelete {
-			f.deletedKeys = append(f.deletedKeys, r.URL.Query().Get("id"))
-			fmt.Fprint(w, `{}`)
-			return
-		}
-		var body createKeyBody
+		f.createdUser = true
+		f.mu.Unlock()
+		hstest.Answer(w, http.StatusCreated, clientv0.User{Id: "99", Name: AgentHeadscaleUserName})
+	})
+	mux.HandleFunc("POST "+v0+"/auth-keys", func(w http.ResponseWriter, r *http.Request) {
+		var body clientv0.CreateAuthKeyBody
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Errorf("decode pre-auth key body: %v", err)
+			t.Errorf("decode auth key body: %v", err)
 		}
+		f.mu.Lock()
 		f.keyBodies = append(f.keyBodies, body)
-		fmt.Fprint(w, `{"preAuthKey":{"id":"1","key":"fake-key"}}`)
+		f.mu.Unlock()
+		hstest.Answer(w, http.StatusCreated, clientv0.CreatedAuthKey{Id: "1", Key: "fake-key"})
+	})
+	mux.HandleFunc("DELETE "+v0+"/auth-keys/{id}", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.revokedKeys = append(f.revokedKeys, r.PathValue("id"))
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
 	})
 	return hscl.NewUnix(hstest.Socket(t, mux)), f
 }
 
 func TestEnsureFunnelAuthKey(t *testing.T) {
+	funnelUser := clientv0.User{Id: "5", Name: AgentHeadscaleUserName}
+	oidcMember := clientv0.User{Id: "7", Name: AgentHeadscaleUserName, ProviderId: "https://ownscale.test/abc"}
 	tests := []struct {
 		name          string
-		users         string
+		users         []clientv0.User
 		wantUser      string
 		wantNewCreate bool
 	}{
-		{"no users", `{"users":[]}`, "99", true},
-		{"existing funnel user", `{"users":[{"id":"5","name":"ownscale-agent"}]}`, "5", false},
-		{
-			"only an OIDC member with the funnel name",
-			`{"users":[{"id":"7","name":"ownscale-agent","providerId":"https://ownscale.test/abc"}]}`,
-			"99", true,
-		},
-		{
-			"OIDC member listed before the funnel user",
-			`{"users":[{"id":"7","name":"ownscale-agent","providerId":"https://ownscale.test/abc"},{"id":"5","name":"ownscale-agent"}]}`,
-			"5", false,
-		},
+		{"no users", nil, "99", true},
+		{"existing funnel user", []clientv0.User{funnelUser}, "5", false},
+		{"only an OIDC member with the funnel name", []clientv0.User{oidcMember}, "99", true},
+		{"OIDC member listed before the funnel user", []clientv0.User{oidcMember, funnelUser}, "5", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			client, f := newFakeUserPreAuthKeyServer(t, tt.users)
+			client, f := newFakeUserPreAuthKeyServer(t, tt.users...)
 			if _, err := ensureFunnelAuthKey(t.Context(), client); err != nil {
 				t.Fatalf("ensureFunnelAuthKey: %v", err)
 			}
@@ -369,13 +358,16 @@ func TestEnsureFunnelAuthKey(t *testing.T) {
 				t.Fatalf("minted %d keys, want 1", len(f.keyBodies))
 			}
 			key := f.keyBodies[0]
-			if key.User != tt.wantUser {
-				t.Errorf("key user = %q, want %q", key.User, tt.wantUser)
+			if key.UserId == nil || *key.UserId != tt.wantUser {
+				t.Errorf("key user = %v, want %q", key.UserId, tt.wantUser)
 			}
-			if key.Reusable {
+			if key.Reusable != nil && *key.Reusable {
 				t.Error("key is reusable, want single-use")
 			}
-			if until := time.Until(key.Expiration); until <= 0 || until > funnelAuthKeyValidity {
+			if key.Expiry == nil {
+				t.Fatal("key has no expiry")
+			}
+			if until := time.Until(*key.Expiry); until <= 0 || until > funnelAuthKeyValidity {
 				t.Errorf("key expires in %s, want within %s", until, funnelAuthKeyValidity)
 			}
 		})
@@ -387,7 +379,7 @@ func TestEnsureFunnelAuthKey(t *testing.T) {
 // mint their own preauth key and start their own tsnet.Server against the
 // same on-disk state directory.
 func TestGetOrCreateServerConcurrentDedup(t *testing.T) {
-	client, f := newFakeUserPreAuthKeyServer(t, `{"users":[]}`)
+	client, f := newFakeUserPreAuthKeyServer(t)
 	pool := NewPool(&fakeQueries{}, &fakeOrgs{client: client}, testConfig(t, 1<<20), slog.New(slog.DiscardHandler))
 	pool.upTimeout = 200 * time.Millisecond
 
@@ -425,7 +417,7 @@ func TestGetOrCreateServerUpTimeout(t *testing.T) {
 	}))
 	t.Cleanup(blockServer.Close)
 
-	client, f := newFakeUserPreAuthKeyServer(t, `{"users":[]}`)
+	client, f := newFakeUserPreAuthKeyServer(t)
 	pool := NewPool(&fakeQueries{}, &fakeOrgs{client: client}, testConfig(t, 1<<20), slog.New(slog.DiscardHandler))
 	pool.upTimeout = 200 * time.Millisecond
 	pool.controlURL = func(string) (string, error) { return blockServer.URL, nil }
@@ -443,8 +435,8 @@ func TestGetOrCreateServerUpTimeout(t *testing.T) {
 	if elapsed > 5*time.Second {
 		t.Errorf("getOrCreateServer took %s to return, want well under upTimeout=%s plus overhead (it should not hang indefinitely)", elapsed, pool.upTimeout)
 	}
-	if len(f.deletedKeys) != 1 || f.deletedKeys[0] != "1" {
-		t.Errorf("deleted pre-auth keys = %v, want [1] even though Up failed", f.deletedKeys)
+	if len(f.revokedKeys) != 1 || f.revokedKeys[0] != "1" {
+		t.Errorf("revoked pre-auth keys = %v, want [1] even though Up failed", f.revokedKeys)
 	}
 }
 
@@ -585,14 +577,17 @@ func TestRemoveStaleFunnelNodes(t *testing.T) {
 			ctx := t.Context()
 			sock := hstest.Headscale(t)
 			client := hscl.NewUnix(sock)
+			userIDs := map[string]string{}
 			for _, user := range []string{AgentHeadscaleUserName, "alice"} {
-				if _, err := client.CreateUser(ctx, hscl.CreateUserParams{Name: user}); err != nil {
+				u, err := client.CreateUser(ctx, hscl.CreateUserParams{Name: user})
+				if err != nil {
 					t.Fatal(err)
 				}
+				userIDs[user] = u.ID
 			}
 			var selfID string
 			for _, n := range tt.nodes {
-				registered, err := client.RegisterNode(ctx, n.user, hstest.PendingNode(t, sock, n.user, n.name))
+				registered, err := client.RegisterNode(ctx, userIDs[n.user], hstest.PendingNode(t, sock, n.name))
 				if err != nil {
 					t.Fatalf("RegisterNode(%q): %v", n.name, err)
 				}

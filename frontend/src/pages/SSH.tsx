@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { TerminalSquare } from 'lucide-react'
 import {
   createSSHSession,
-  deleteAuthKey,
+  revokeAuthKey,
   errorMessage,
   listMachines,
   noteSSHLogout,
@@ -214,11 +214,11 @@ export default function SSH() {
         if (state !== 'Running') return
         running = true
         clearTimeout(joinTimer)
-        // The pre-auth key is consumed once the node registers; delete it
+        // The pre-auth key is consumed once the node registers; revoke it
         // now instead of waiting out its short server-side TTL.
         if (!keyDeletedRef.current) {
           keyDeletedRef.current = true
-          void deleteAuthKey(s.authKeyId).catch(() => {})
+          void revokeAuthKey(s.authKeyId).catch(() => {})
         }
         setPhase('connected')
         setPending({ ipn, run: runSSHSession, target: s.target, username: user })

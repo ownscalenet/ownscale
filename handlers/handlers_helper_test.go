@@ -228,7 +228,7 @@ func (o realOrg) createMember(t *testing.T, h *Handlers, role, provider, email s
 func (o realOrg) registerMachine(t *testing.T, member sqlcgen.User, machine string) {
 	t.Helper()
 	hsUser := o.headscaleUser(t, member.HeadscaleUserID)
-	if _, err := o.client.RegisterNode(t.Context(), hsUser.Name, hstest.PendingNode(t, o.sock, hsUser.Name, machine)); err != nil {
+	if _, err := o.client.RegisterNode(t.Context(), hsUser.ID, hstest.PendingNode(t, o.sock, machine)); err != nil {
 		t.Fatalf("RegisterNode(%q): %v", machine, err)
 	}
 }

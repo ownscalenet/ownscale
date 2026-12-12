@@ -424,8 +424,8 @@ func (p *Pool) getOrCreateServer(ctx context.Context, subdomain string, client *
 				return nil, fmt.Errorf("mint pre-auth key: %w", err)
 			}
 			defer func() {
-				if err := client.DeletePreAuthKey(context.WithoutCancel(ctx), authKey.ID); err != nil {
-					p.logger.Warn("funnel: delete pre-auth key", "subdomain", subdomain, "error", err)
+				if err := client.RevokePreAuthKey(context.WithoutCancel(ctx), authKey.ID); err != nil {
+					p.logger.Warn("funnel: revoke pre-auth key", "subdomain", subdomain, "error", err)
 				}
 			}()
 

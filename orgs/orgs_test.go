@@ -76,7 +76,7 @@ func newTestService(t *testing.T) *Service {
 
 // noopCreateFn builds no instance, but leaves the database a headscale start
 // would create.
-func noopCreateFn(p headscaleParams) (*hscontrol.Headscale, error) {
+func noopCreateFn(_ context.Context, p headscaleParams) (*hscontrol.Headscale, error) {
 	path := sqlitePath(p.dataDir, p.subdomain)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
@@ -115,8 +115,8 @@ func writeDatabase(t *testing.T, svc *Service, subdomain string) {
 }
 
 // failingCreateFn returns a createFn that fails, counting its calls in n.
-func failingCreateFn(n *int) func(headscaleParams) (*hscontrol.Headscale, error) {
-	return func(headscaleParams) (*hscontrol.Headscale, error) {
+func failingCreateFn(n *int) func(context.Context, headscaleParams) (*hscontrol.Headscale, error) {
+	return func(context.Context, headscaleParams) (*hscontrol.Headscale, error) {
 		*n++
 		return nil, errors.New("headscale failed (injected)")
 	}
@@ -128,9 +128,9 @@ func failingCreateFn(n *int) func(headscaleParams) (*hscontrol.Headscale, error)
 func TestCreate(t *testing.T) {
 	svc := newTestService(t)
 	var starts int
-	svc.createFn = func(p headscaleParams) (*hscontrol.Headscale, error) {
+	svc.createFn = func(ctx context.Context, p headscaleParams) (*hscontrol.Headscale, error) {
 		starts++
-		return noopCreateFn(p)
+		return noopCreateFn(ctx, p)
 	}
 
 	org, err := svc.Create(t.Context(), "acme")
@@ -284,9 +284,9 @@ func TestEnsureStartsOnce(t *testing.T) {
 		t.Fatalf("sleepHeadscale: %v", err)
 	}
 	var starts atomic.Int32
-	svc.createFn = func(p headscaleParams) (*hscontrol.Headscale, error) {
+	svc.createFn = func(ctx context.Context, p headscaleParams) (*hscontrol.Headscale, error) {
 		starts.Add(1)
-		return createHeadscale(p)
+		return createHeadscale(ctx, p)
 	}
 	t.Cleanup(func() {
 		if inst, ok := svc.running("acme"); ok {
@@ -364,7 +364,7 @@ func TestCreateRejectsDuplicateSubdomain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Create: %v", err)
 	}
-	svc.createFn = func(headscaleParams) (*hscontrol.Headscale, error) {
+	svc.createFn = func(context.Context, headscaleParams) (*hscontrol.Headscale, error) {
 		t.Error("headscale started for a duplicate organization")
 		return nil, nil
 	}
@@ -404,9 +404,9 @@ func TestCreateMaxOrgs(t *testing.T) {
 			}
 			svc.cfg.MaxOrgs = tt.maxOrgs
 			var starts int
-			svc.createFn = func(p headscaleParams) (*hscontrol.Headscale, error) {
+			svc.createFn = func(ctx context.Context, p headscaleParams) (*hscontrol.Headscale, error) {
 				starts++
-				return noopCreateFn(p)
+				return noopCreateFn(ctx, p)
 			}
 
 			_, err := svc.Create(t.Context(), "newone")
@@ -514,8 +514,8 @@ func TestNextSubdomain(t *testing.T) {
 
 // blockingCreateFn returns a createFn that signals entered and then blocks
 // until release is closed, building no instance.
-func blockingCreateFn(entered chan<- struct{}, release <-chan struct{}) func(headscaleParams) (*hscontrol.Headscale, error) {
-	return func(headscaleParams) (*hscontrol.Headscale, error) {
+func blockingCreateFn(entered chan<- struct{}, release <-chan struct{}) func(context.Context, headscaleParams) (*hscontrol.Headscale, error) {
+	return func(context.Context, headscaleParams) (*hscontrol.Headscale, error) {
 		entered <- struct{}{}
 		<-release
 		return nil, nil
@@ -743,7 +743,7 @@ func TestCreateHeadscaleDERP(t *testing.T) {
 	}
 
 	derpCfg := cfg.DERP
-	if derpCfg.AutoUpdate || len(derpCfg.URLs) != 0 {
+	if derpCfg.RefreshInterval != 0 || len(derpCfg.URLs) != 0 {
 		t.Errorf("DERP config fetches by itself: %+v", derpCfg)
 	}
 	if derpCfg.DERPMap == nil || derpCfg.DERPMap.Regions[7] == nil {
@@ -894,7 +894,7 @@ func TestOrgRestartsDoNotBlockEachOther(t *testing.T) {
 	createStarted(t, svc, "other")
 
 	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	svc.createFn = func(p headscaleParams) (*hscontrol.Headscale, error) {
+	svc.createFn = func(ctx context.Context, p headscaleParams) (*hscontrol.Headscale, error) {
 		if p.subdomain == "acme" {
 			entered <- struct{}{}
 			<-release
@@ -922,5 +922,21 @@ func TestOrgRestartsDoNotBlockEachOther(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("restartHeadscale(other) blocked on acme's in-flight restart")
+	}
+}
+
+// TestNewOrgHasDefaultPolicyInForce: a new organization's headscale serves
+// the default ACL policy, not just stores it.
+func TestNewOrgHasDefaultPolicyInForce(t *testing.T) {
+	svc := newRealService(t)
+	createStarted(t, svc, "acme")
+	inst, _ := svc.running("acme")
+
+	got, err := inst.client.GetPolicy(t.Context())
+	if err != nil {
+		t.Fatalf("GetPolicy: %v", err)
+	}
+	if got != DefaultACLPolicy {
+		t.Errorf("policy in force = %q, want DefaultACLPolicy", got)
 	}
 }

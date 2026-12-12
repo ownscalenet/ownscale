@@ -496,6 +496,8 @@ export interface PreAuthKey {
   expiration: string
   // expired is whether expiration has passed by the server's clock.
   expired: boolean
+  // revoked keys stop working; headscale lists them for a while after.
+  revoked: boolean
 }
 
 export interface AuthKeysResponse {
@@ -526,11 +528,7 @@ export function createAuthKey(params: CreateAuthKeyParams) {
   })
 }
 
-export function expireAuthKey(id: string) {
-  return request<{ ok: boolean }>(`/api/auth-keys/${id}/expire`, { method: 'POST' })
-}
-
-export function deleteAuthKey(id: string) {
+export function revokeAuthKey(id: string) {
   return request<{ ok: boolean }>(`/api/auth-keys/${id}`, { method: 'DELETE' })
 }
 

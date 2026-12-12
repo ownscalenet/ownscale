@@ -1,20 +1,20 @@
-// Package hscl wraps headscale's own generated v1 API client
-// (github.com/juanfont/headscale/gen/client/v1), which ships with the
-// headscale module, so it always matches the server ownscale embeds.
+// Package hscl wraps headscale's own generated API v0 client
+// (github.com/juanfont/headscale/gen/client/headscale/v0), which ships with
+// the headscale module, so it always matches the server ownscale embeds.
 package hscl
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
-	clientv1 "github.com/juanfont/headscale/gen/client/v1"
-	clientv2 "github.com/juanfont/headscale/gen/client/v2"
+	clientv0 "github.com/juanfont/headscale/gen/client/headscale/v0"
+	"github.com/oapi-codegen/nullable"
 
 	"github.com/ownscalenet/ownscale/derrors"
 )
@@ -70,6 +70,7 @@ type PreAuthKey struct {
 	// Expired reports whether Expiration has passed by this server's clock,
 	// so clients don't compare it with their own, possibly skewed, clock.
 	Expired bool `json:"expired"`
+	Revoked bool `json:"revoked"`
 }
 
 // CreatePreAuthKeyParams are the inputs to Client.CreatePreAuthKey. UserID
@@ -94,9 +95,7 @@ type CreateUserParams struct {
 // Client talks to a single organization's headscale management API over
 // the instance's unix socket (see orgs.Service.Client).
 type Client struct {
-	api *clientv1.ClientWithResponses
-	// apiV2 serves what v1 lacks, such as the reported host info.
-	apiV2 *clientv2.ClientWithResponses
+	api *clientv0.ClientWithResponses
 }
 
 // NewUnix returns a Client that talks to headscale over its local unix
@@ -109,53 +108,60 @@ func NewUnix(socketPath string) *Client {
 		},
 	}}
 	// The URL's host is ignored: every request goes over the socket.
-	api, err := clientv1.NewClientWithResponses("http://local", clientv1.WithHTTPClient(httpClient))
+	api, err := clientv0.NewClientWithResponses("http://local/", clientv0.WithHTTPClient(httpClient))
 	if err != nil {
 		// Only fails for an unparsable server URL, which is a constant.
 		panic(err)
 	}
-	apiV2, err := clientv2.NewClientWithResponses("http://local", clientv2.WithHTTPClient(httpClient))
-	if err != nil {
-		panic(err)
-	}
-	return &Client{api: api, apiV2: apiV2}
+	return &Client{api: api}
 }
 
 // ErrNotFound is returned for an object this organization's headscale
 // instance doesn't have.
 var ErrNotFound = errors.New("not found")
 
-// response is what every generated XxxWithResponse call returns, with T the
-// operation's 200 body.
-type response[T any] interface {
-	StatusCode() int
-	Status() string
-	GetJSON200() *T
-	GetJSONDefault() *clientv1.Status
+// ErrEmailTaken is returned for a user whose email another user already has.
+var ErrEmailTaken = errors.New("email taken")
+
+// headscaleError turns the error of a v0 call into one carrying headscale's
+// explanation, wrapping ErrNotFound for a missing object and ErrEmailTaken
+// for a taken email.
+func headscaleError(err error) error {
+	var re *clientv0.ResponseError
+	if !errors.As(err, &re) {
+		return err
+	}
+	msg := "headscale: " + re.Response.Status
+	if re.Problem != nil && re.Problem.Detail != "" {
+		msg += ": " + re.Problem.Detail
+	}
+	switch {
+	case re.Response.StatusCode == http.StatusNotFound:
+		return fmt.Errorf("%s: %w", msg, ErrNotFound)
+	case re.Problem != nil && re.Problem.Code == clientv0.ProblemCodeEmailTaken:
+		return fmt.Errorf("%s: %w", msg, ErrEmailTaken)
+	}
+	return errors.New(msg)
 }
 
-// result returns resp's 200 JSON body, or an error carrying the message of
-// headscale's error body when there is one. A 200 without a JSON body is an
-// error too, so callers never see a nil body.
-func result[T any, R response[T]](resp R, err error) (*T, error) {
+// result returns the success body of a generated XxxWithResponse call.
+func result[T any, R interface{ Result() (*T, error) }](resp R, err error) (*T, error) {
 	if err != nil {
 		return nil, err
 	}
-	if body := resp.GetJSON200(); resp.StatusCode() == http.StatusOK && body != nil {
-		return body, nil
+	out, err := resp.Result()
+	if err != nil {
+		return nil, headscaleError(err)
 	}
-	var msgs []string
-	if status := resp.GetJSONDefault(); status != nil && status.Message != "" {
-		msgs = append(msgs, status.Message)
+	return out, nil
+}
+
+// noResult is result for an operation that answers no body.
+func noResult[R interface{ Err() error }](resp R, err error) error {
+	if err != nil {
+		return err
 	}
-	if resp.StatusCode() == http.StatusOK {
-		msgs = append(msgs, "response has no JSON body")
-	}
-	msg := strings.Join(append([]string{"headscale", resp.Status()}, msgs...), ": ")
-	if resp.StatusCode() == http.StatusNotFound {
-		return nil, fmt.Errorf("%s: %w", msg, ErrNotFound)
-	}
-	return nil, errors.New(msg)
+	return headscaleError(resp.Err())
 }
 
 // convert applies f to each element of in.
@@ -172,11 +178,11 @@ func convert[A, B any](in []A, f func(A) B) []B {
 func (c *Client) ListNodes(ctx context.Context) (_ []Node, err error) {
 	defer derrors.Wrap(&err, "c.ListNodes()")
 
-	out, err := result(c.api.ListNodesWithResponse(ctx, &clientv1.ListNodesParams{}))
+	nodes, err := c.api.ListNodesAll(ctx, nil)
 	if err != nil {
-		return nil, err
+		return nil, headscaleError(err)
 	}
-	return convert(out.Nodes, toNode), nil
+	return convert(nodes, toNode), nil
 }
 
 // GetNode returns the node with nodeID, or ErrNotFound if this
@@ -188,7 +194,7 @@ func (c *Client) GetNode(ctx context.Context, nodeID string) (_ Node, err error)
 	if err != nil {
 		return Node{}, err
 	}
-	return toNode(out.Node), nil
+	return toNode(*out), nil
 }
 
 // ListUsers returns every user known to this organization's headscale
@@ -196,34 +202,43 @@ func (c *Client) GetNode(ctx context.Context, nodeID string) (_ Node, err error)
 func (c *Client) ListUsers(ctx context.Context) (_ []User, err error) {
 	defer derrors.Wrap(&err, "c.ListUsers()")
 
-	out, err := result(c.api.ListUsersWithResponse(ctx, &clientv1.ListUsersParams{}))
+	users, err := c.api.ListUsersAll(ctx, nil)
 	if err != nil {
-		return nil, err
+		return nil, headscaleError(err)
 	}
-	return convert(out.Users, toUser), nil
+	return convert(users, toUser), nil
 }
 
 // CreateUser creates a headscale user from params.
 func (c *Client) CreateUser(ctx context.Context, params CreateUserParams) (_ User, err error) {
 	defer derrors.Wrap(&err, "c.CreateUser(%q)", params.Name)
 
-	out, err := result(c.api.CreateUserWithResponse(ctx, clientv1.CreateUserJSONRequestBody{
-		Name:        &params.Name,
-		Email:       &params.Email,
-		DisplayName: &params.DisplayName,
-		PictureUrl:  &params.PictureURL,
+	out, err := result(c.api.CreateUserWithResponse(ctx, clientv0.CreateUserJSONRequestBody{
+		Name:          params.Name,
+		Email:         nonEmpty(params.Email),
+		DisplayName:   nonEmpty(params.DisplayName),
+		ProfilePicUrl: nonEmpty(params.PictureURL),
 	}))
 	if err != nil {
 		return User{}, err
 	}
-	return toUser(out.User), nil
+	return toUser(*out), nil
+}
+
+// nonEmpty returns &s, or nil for "": headscale validates every field sent,
+// and an empty URL is not a valid one.
+func nonEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 // RenameUser renames the headscale user identified by id to newName.
 func (c *Client) RenameUser(ctx context.Context, id, newName string) (err error) {
 	defer derrors.Wrap(&err, "c.RenameUser(%q, %q)", id, newName)
 
-	_, err = result(c.api.RenameUserWithResponse(ctx, id, newName))
+	_, err = result(c.api.UpdateUserWithResponse(ctx, id, clientv0.UpdateUserJSONRequestBody{Name: &newName}))
 	return err
 }
 
@@ -231,56 +246,42 @@ func (c *Client) RenameUser(ctx context.Context, id, newName string) (err error)
 func (c *Client) DeleteUser(ctx context.Context, id string) (err error) {
 	defer derrors.Wrap(&err, "c.DeleteUser(%q)", id)
 
-	_, err = result(c.api.DeleteUserWithResponse(ctx, id))
+	_, err = result(c.api.DeleteUserWithResponse(ctx, id, nil))
 	return err
 }
 
 // DeleteUserAndNodes deletes the headscale user identified by id and every
-// node it owns; headscale refuses to delete a user that still owns nodes.
-// A user that's already gone counts as deleted, so a removal that failed
-// partway can be retried.
+// node it owns. A user that's already gone counts as deleted, so a removal
+// that failed partway can be retried.
 func (c *Client) DeleteUserAndNodes(ctx context.Context, id string) (err error) {
 	defer derrors.Wrap(&err, "c.DeleteUserAndNodes(%q)", id)
 
-	users, err := c.ListUsers(ctx)
-	if err != nil {
-		return err
-	}
-	if !slices.ContainsFunc(users, func(u User) bool { return u.ID == id }) {
+	withNodes := true
+	_, err = result(c.api.DeleteUserWithResponse(ctx, id, &clientv0.DeleteUserParams{WithNodes: &withNodes}))
+	if errors.Is(err, ErrNotFound) {
 		return nil
 	}
-	nodes, err := c.ListNodes(ctx)
-	if err != nil {
-		return err
-	}
-	for _, n := range nodes {
-		if n.User != nil && n.User.ID == id {
-			if err := c.DeleteNode(ctx, n.ID); err != nil {
-				return err
-			}
-		}
-	}
-
-	return c.DeleteUser(ctx, id)
+	return err
 }
 
-// RegisterNode registers a machine pending interactive authentication,
-// i.e. one that ran `tailscale up --login-server=...`.
-func (c *Client) RegisterNode(ctx context.Context, user, key string) (_ Node, err error) {
-	defer derrors.Wrap(&err, "c.RegisterNode(%q, %q)", user, key)
+// RegisterNode registers to the user userID a machine pending interactive
+// authentication, i.e. one that ran `tailscale up --login-server=...`.
+// key is the registration key the machine shows.
+func (c *Client) RegisterNode(ctx context.Context, userID, key string) (_ Node, err error) {
+	defer derrors.Wrap(&err, "c.RegisterNode(%q)", userID)
 
-	out, err := result(c.api.RegisterNodeWithResponse(ctx, &clientv1.RegisterNodeParams{User: &user, Key: &key}))
+	out, err := result(c.api.RegisterAuthRequestWithResponse(ctx, key, clientv0.RegisterAuthRequestJSONRequestBody{UserId: userID}))
 	if err != nil {
 		return Node{}, err
 	}
-	return toNode(out.Node), nil
+	return toNode(*out), nil
 }
 
 // RenameNode sets nodeID's display name (givenName) to name.
 func (c *Client) RenameNode(ctx context.Context, nodeID, name string) (err error) {
 	defer derrors.Wrap(&err, "c.RenameNode(%q, %q)", nodeID, name)
 
-	_, err = result(c.api.RenameNodeWithResponse(ctx, nodeID, name))
+	_, err = result(c.api.UpdateNodeWithResponse(ctx, nodeID, nil, clientv0.UpdateNodeJSONRequestBody{Name: &name}))
 	return err
 }
 
@@ -288,7 +289,7 @@ func (c *Client) RenameNode(ctx context.Context, nodeID, name string) (err error
 func (c *Client) SetTags(ctx context.Context, nodeID string, tags []string) (err error) {
 	defer derrors.Wrap(&err, "c.SetTags(%q, %v)", nodeID, tags)
 
-	_, err = result(c.api.SetTagsWithResponse(ctx, nodeID, clientv1.SetTagsJSONRequestBody{Tags: &tags}))
+	_, err = result(c.api.SetNodeTagsWithResponse(ctx, nodeID, nil, clientv0.SetNodeTagsJSONRequestBody{Tags: tags}))
 	return err
 }
 
@@ -297,7 +298,10 @@ func (c *Client) SetTags(ctx context.Context, nodeID string, tags []string) (err
 func (c *Client) SetApprovedRoutes(ctx context.Context, nodeID string, routes []string) (err error) {
 	defer derrors.Wrap(&err, "c.SetApprovedRoutes(%q, %v)", nodeID, routes)
 
-	_, err = result(c.api.SetApprovedRoutesWithResponse(ctx, nodeID, clientv1.SetApprovedRoutesJSONRequestBody{Routes: &routes}))
+	if routes == nil {
+		routes = []string{} // null is not a list of routes
+	}
+	_, err = result(c.api.SetNodeRoutesWithResponse(ctx, nodeID, nil, clientv0.SetNodeRoutesJSONRequestBody{Routes: routes}))
 	return err
 }
 
@@ -306,18 +310,16 @@ func (c *Client) SetApprovedRoutes(ctx context.Context, nodeID string, routes []
 func (c *Client) ExpireNode(ctx context.Context, nodeID string) (err error) {
 	defer derrors.Wrap(&err, "c.ExpireNode(%q)", nodeID)
 
-	_, err = result(c.api.ExpireNodeWithResponse(ctx, nodeID, nil, clientv1.ExpireNodeJSONRequestBody{}))
+	_, err = result(c.api.ExpireNodeWithResponse(ctx, nodeID, nil))
 	return err
 }
 
 // SetNodeExpiry sets nodeID's key expiry to at, re-enabling expiry for a node
-// that never expired. Headscale's v2 API can only disable expiry, so this
-// uses v1.
+// that never expired.
 func (c *Client) SetNodeExpiry(ctx context.Context, nodeID string, at time.Time) (err error) {
 	defer derrors.Wrap(&err, "c.SetNodeExpiry(%q, %s)", nodeID, at.Format(time.RFC3339))
 
-	_, err = result(c.api.ExpireNodeWithResponse(ctx, nodeID, nil, clientv1.ExpireNodeJSONRequestBody{Expiry: &at}))
-	return err
+	return c.updateNodeExpiry(ctx, nodeID, nullable.NewNullableWithValue(at.Format(time.RFC3339)))
 }
 
 // DisableNodeExpiry makes nodeID's key never expire, or returns ErrNotFound
@@ -325,78 +327,77 @@ func (c *Client) SetNodeExpiry(ctx context.Context, nodeID string, at time.Time)
 func (c *Client) DisableNodeExpiry(ctx context.Context, nodeID string) (err error) {
 	defer derrors.Wrap(&err, "c.DisableNodeExpiry(%q)", nodeID)
 
-	resp, err := c.apiV2.SetDeviceKeyWithResponse(ctx, nodeID, clientv2.SetDeviceKeyJSONRequestBody{KeyExpiryDisabled: true})
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode() == http.StatusNotFound {
-		return ErrNotFound
-	}
-	if resp.StatusCode() != http.StatusOK {
-		return fmt.Errorf("headscale: %s", resp.Status())
-	}
-	return nil
+	return c.updateNodeExpiry(ctx, nodeID, nullable.NewNullNullable[string]())
+}
+
+// updateNodeExpiry sets nodeID's expiry, null meaning never.
+func (c *Client) updateNodeExpiry(ctx context.Context, nodeID string, expiry nullable.Nullable[string]) error {
+	_, err := result(c.api.UpdateNodeWithResponse(ctx, nodeID, nil, clientv0.UpdateNodeJSONRequestBody{Expiry: expiry}))
+	return err
 }
 
 // DeleteNode permanently removes nodeID from the tailnet.
 func (c *Client) DeleteNode(ctx context.Context, nodeID string) (err error) {
 	defer derrors.Wrap(&err, "c.DeleteNode(%q)", nodeID)
 
-	_, err = result(c.api.DeleteNodeWithResponse(ctx, nodeID))
-	return err
+	return noResult(c.api.DeleteNodeWithResponse(ctx, nodeID, nil))
 }
 
 // ListPreAuthKeys returns every pre-authentication key for this
-// organization's tailnet, across all users (and tag-only keys).
+// organization's tailnet, across all users (and tag-only keys), including
+// revoked keys headscale still keeps.
 func (c *Client) ListPreAuthKeys(ctx context.Context) (_ []PreAuthKey, err error) {
 	defer derrors.Wrap(&err, "c.ListPreAuthKeys()")
 
-	out, err := result(c.api.ListPreAuthKeysWithResponse(ctx))
+	keys, err := c.api.ListAuthKeysAll(ctx, nil)
 	if err != nil {
-		return nil, err
+		return nil, headscaleError(err)
 	}
-	return convert(out.PreAuthKeys, toPreAuthKey), nil
+	return convert(keys, toPreAuthKey), nil
 }
 
 // CreatePreAuthKey creates a new pre-authentication key per params. The
 // returned PreAuthKey.Key is the plaintext key value; headscale never
-// exposes it again after this call.
+// exposes it again after this call. A key with ACLTags is owned by its tags,
+// so UserID is ignored then.
 func (c *Client) CreatePreAuthKey(ctx context.Context, params CreatePreAuthKeyParams) (_ PreAuthKey, err error) {
 	defer derrors.Wrap(&err, "c.CreatePreAuthKey(%q)", params.UserID)
 
-	body := clientv1.CreatePreAuthKeyJSONRequestBody{
+	body := clientv0.CreateAuthKeyJSONRequestBody{
 		Reusable:  &params.Reusable,
 		Ephemeral: &params.Ephemeral,
-		AclTags:   &params.ACLTags,
+		Expiry:    &params.Expiration,
 	}
-	if params.UserID != "" {
-		body.User = &params.UserID
+	if len(params.ACLTags) > 0 {
+		body.Tags = &params.ACLTags
+	} else {
+		body.UserId = &params.UserID
 	}
-	if !params.Expiration.IsZero() {
-		body.Expiration = &params.Expiration
-	}
-	out, err := result(c.api.CreatePreAuthKeyWithResponse(ctx, body))
+	out, err := result(c.api.CreateAuthKeyWithResponse(ctx, body))
 	if err != nil {
 		return PreAuthKey{}, err
 	}
-	return toPreAuthKey(out.PreAuthKey), nil
+	key := toPreAuthKey(clientv0.AuthKey{
+		Id:        out.Id,
+		Prefix:    out.Prefix,
+		Owner:     out.Owner,
+		Reusable:  out.Reusable,
+		Ephemeral: out.Ephemeral,
+		Used:      out.Used,
+		Created:   out.Created,
+		Expiry:    out.Expiry,
+		State:     out.State,
+	})
+	key.Key = out.Key
+	return key, nil
 }
 
-// ExpirePreAuthKey immediately expires the pre-authentication key
-// identified by id.
-func (c *Client) ExpirePreAuthKey(ctx context.Context, id string) (err error) {
-	defer derrors.Wrap(&err, "c.ExpirePreAuthKey(%q)", id)
+// RevokePreAuthKey makes the pre-authentication key identified by id stop
+// working. headscale keeps listing it, revoked, for a while.
+func (c *Client) RevokePreAuthKey(ctx context.Context, id string) (err error) {
+	defer derrors.Wrap(&err, "c.RevokePreAuthKey(%q)", id)
 
-	_, err = result(c.api.ExpirePreAuthKeyWithResponse(ctx, clientv1.ExpirePreAuthKeyJSONRequestBody{Id: &id}))
-	return err
-}
-
-// DeletePreAuthKey permanently deletes the pre-authentication key identified by id.
-func (c *Client) DeletePreAuthKey(ctx context.Context, id string) (err error) {
-	defer derrors.Wrap(&err, "c.DeletePreAuthKey(%q)", id)
-
-	_, err = result(c.api.DeletePreAuthKeyWithResponse(ctx, &clientv1.DeletePreAuthKeyParams{Id: &id}))
-	return err
+	return noResult(c.api.DeleteAuthKeyWithResponse(ctx, id))
 }
 
 // GetPolicy returns the organization's access control policy.
@@ -418,16 +419,6 @@ type PolicyError struct {
 
 func (e *PolicyError) Error() string { return e.Reason }
 
-// policyError returns a *PolicyError when headscale rejected the policy
-// itself (400), and otherwise the generic error from result.
-func policyError(status int, body *clientv1.Status, err error) error {
-	if status != http.StatusBadRequest || body == nil || body.Message == "" {
-		return err
-	}
-	// SetPolicy prefixes the reason with a generic summary.
-	return &PolicyError{Reason: strings.TrimPrefix(body.Message, "setting policy: ")}
-}
-
 // SetPolicy replaces the organization's access control policy with
 // content (HuJSON), taking effect immediately. headscale reloads its
 // policy live in database mode, no restart required. It returns a
@@ -436,12 +427,7 @@ func policyError(status int, body *clientv1.Status, err error) error {
 func (c *Client) SetPolicy(ctx context.Context, content string) (err error) {
 	defer derrors.Wrap(&err, "c.SetPolicy()")
 
-	resp, err := c.api.SetPolicyWithResponse(ctx, clientv1.SetPolicyJSONRequestBody{Policy: &content})
-	_, err = result(resp, err)
-	if resp != nil {
-		err = policyError(resp.StatusCode(), resp.JSONDefault, err)
-	}
-	return err
+	return c.setPolicy(ctx, content, false)
 }
 
 // CheckPolicy validates content against the organization's live users and
@@ -450,99 +436,124 @@ func (c *Client) SetPolicy(ctx context.Context, content string) (err error) {
 func (c *Client) CheckPolicy(ctx context.Context, content string) (err error) {
 	defer derrors.Wrap(&err, "c.CheckPolicy()")
 
-	resp, err := c.api.CheckPolicyWithResponse(ctx, clientv1.CheckPolicyJSONRequestBody{Policy: &content})
-	_, err = result(resp, err)
-	if resp != nil {
-		err = policyError(resp.StatusCode(), resp.JSONDefault, err)
+	return c.setPolicy(ctx, content, true)
+}
+
+func (c *Client) setPolicy(ctx context.Context, content string, dryRun bool) error {
+	resp, err := c.api.SetPolicyWithResponse(ctx, &clientv0.SetPolicyParams{DryRun: &dryRun},
+		clientv0.SetPolicyJSONRequestBody{Policy: content})
+	if err != nil {
+		return err
 	}
-	return err
+	if _, err := resp.Result(); err != nil {
+		return policyError(err)
+	}
+	return nil
+}
+
+// policyError returns a *PolicyError when headscale rejected the policy
+// itself, and otherwise the generic error from headscaleError.
+func policyError(err error) error {
+	var re *clientv0.ResponseError
+	if !errors.As(err, &re) || re.Problem == nil || re.Problem.Code != clientv0.ProblemCodePolicyInvalid {
+		return headscaleError(err)
+	}
+	var details clientv0.PolicyInvalidDetails
+	if b, err := json.Marshal(re.Problem.Details); err == nil {
+		_ = json.Unmarshal(b, &details)
+	}
+	var lines []string
+	for _, e := range details.PolicyErrors {
+		lines = append(lines, e.Message)
+	}
+	for _, t := range details.FailedTests {
+		lines = append(lines, fmt.Sprintf("test %d: %s -> %s: want %s, got %s", t.Index+1, t.Src, t.Dst, t.Want, t.Got))
+	}
+	if len(lines) == 0 {
+		lines = append(lines, re.Problem.Detail)
+	}
+	return &PolicyError{Reason: strings.Join(lines, "\n")}
 }
 
 // toNode converts a generated Node into the plain Node shape handlers
 // serve as JSON.
-func toNode(n clientv1.Node) Node {
+func toNode(n clientv0.Node) Node {
 	node := Node{
 		ID:              n.Id,
 		MachineKey:      n.MachineKey,
 		NodeKey:         n.NodeKey,
-		IPAddresses:     n.IpAddresses,
-		Name:            n.Name,
-		GivenName:       n.GivenName,
-		User:            toUserPtr(n.User),
-		CreatedAt:       timeString(n.CreatedAt),
+		IPAddresses:     n.Addresses,
+		Name:            n.Hostname,
+		GivenName:       n.Name,
+		Expired:         n.Expired,
+		CreatedAt:       timeString(n.Created),
 		RegisterMethod:  string(n.RegisterMethod),
-		Online:          n.Online,
-		Tags:            n.Tags,
-		ApprovedRoutes:  n.ApprovedRoutes,
-		AvailableRoutes: n.AvailableRoutes,
-		SubnetRoutes:    n.SubnetRoutes,
+		Online:          n.ConnectedToControl,
+		Tags:            []string{},
+		ApprovedRoutes:  n.EnabledRoutes,
+		AvailableRoutes: n.AdvertisedRoutes,
+		SubnetRoutes:    n.ServingRoutes,
 	}
-	if n.LastSeen != nil {
-		if lastSeen := timeString(*n.LastSeen); lastSeen != "" {
-			node.LastSeen = &lastSeen
+	if owner, err := n.Owner.Get(); err == nil {
+		node.User = ownerUser(owner)
+		if owner.Tags != nil {
+			node.Tags = owner.Tags
 		}
 	}
-	if n.Expiry != nil {
-		if expiry := timeString(*n.Expiry); expiry != "" {
-			node.Expiry = &expiry
-		}
-		node.Expired = expired(*n.Expiry)
+	if lastSeen := timeString(n.LastSeen.GetOrEmpty()); lastSeen != "" {
+		node.LastSeen = &lastSeen
+	}
+	if expiry := timeString(n.Expiry.GetOrEmpty()); expiry != "" {
+		node.Expiry = &expiry
 	}
 	return node
 }
 
 // toUser converts a generated User into the plain User shape handlers
 // serve as JSON.
-func toUser(u clientv1.User) User {
+func toUser(u clientv0.User) User {
 	return User{
 		ID:          u.Id,
 		Name:        u.Name,
 		DisplayName: u.DisplayName,
 		Email:       u.Email,
-		CreatedAt:   timeString(u.CreatedAt),
+		CreatedAt:   timeString(u.Created),
 		ProviderID:  u.ProviderId,
 	}
 }
 
-// toUserPtr is toUser for an optional user: headscale sends null for tagged
-// nodes and tag-only keys, which the generated client decodes as a zero User.
-func toUserPtr(u clientv1.User) *User {
-	if u.Id == "" {
+// ownerUser returns the user owning a node or key, or nil when tags own it.
+func ownerUser(o clientv0.Owner) *User {
+	u, err := o.User.Get()
+	if err != nil {
 		return nil
 	}
-	user := toUser(u)
-	return &user
+	return &User{ID: u.Id, Name: u.Name, DisplayName: u.DisplayName, Email: u.Email}
 }
 
-// toPreAuthKey converts a generated PreAuthKey into the plain PreAuthKey
-// shape handlers serve as JSON.
-func toPreAuthKey(k clientv1.PreAuthKey) PreAuthKey {
-	return PreAuthKey{
+// toPreAuthKey converts a generated AuthKey into the plain PreAuthKey
+// shape handlers serve as JSON. headscale lists only the non-secret prefix
+// of a key, shown masked.
+func toPreAuthKey(k clientv0.AuthKey) PreAuthKey {
+	key := PreAuthKey{
 		ID:         k.Id,
-		Key:        k.Key,
-		User:       toUserPtr(k.User),
+		Key:        "hskey-auth-" + k.Prefix + "-***",
 		Reusable:   k.Reusable,
 		Ephemeral:  k.Ephemeral,
 		Used:       k.Used,
-		ACLTags:    k.AclTags,
-		CreatedAt:  timeString(k.CreatedAt),
-		Expiration: timeString(ptrTime(k.Expiration)),
-		Expired:    expired(ptrTime(k.Expiration)),
+		ACLTags:    []string{},
+		CreatedAt:  timeString(k.Created.GetOrEmpty()),
+		Expiration: timeString(k.Expiry.GetOrEmpty()),
+		Expired:    k.State == clientv0.AuthKeyStateExpired,
+		Revoked:    k.State == clientv0.AuthKeyStateRevoked,
 	}
-}
-
-// ptrTime returns *t, or the zero time when t is nil.
-func ptrTime(t *time.Time) time.Time {
-	if t == nil {
-		return time.Time{}
+	if owner, err := k.Owner.Get(); err == nil {
+		key.User = ownerUser(owner)
+		if owner.Tags != nil {
+			key.ACLTags = owner.Tags
+		}
 	}
-	return *t
-}
-
-// expired reports whether t is set and not in the future. Expiring
-// something sets its expiry to the current time, so equal counts.
-func expired(t time.Time) bool {
-	return !t.IsZero() && !t.After(time.Now())
+	return key
 }
 
 // timeString formats t as RFC3339, or "" if it's the zero value.
@@ -567,16 +578,9 @@ type DeviceInfo struct {
 func (c *Client) GetDeviceInfo(ctx context.Context, nodeID string) (_ DeviceInfo, err error) {
 	defer derrors.Wrap(&err, "c.GetDeviceInfo(%q)", nodeID)
 
-	resp, err := c.apiV2.GetDeviceWithResponse(ctx, nodeID, &clientv2.GetDeviceParams{})
+	n, err := result(c.api.GetNodeWithResponse(ctx, nodeID))
 	if err != nil {
 		return DeviceInfo{}, err
 	}
-	if resp.StatusCode() == http.StatusNotFound {
-		return DeviceInfo{}, ErrNotFound
-	}
-	if resp.JSON200 == nil {
-		return DeviceInfo{}, fmt.Errorf("headscale: %s", resp.Status())
-	}
-	d := resp.JSON200
-	return DeviceInfo{OS: d.Os, ClientVersion: d.ClientVersion, Hostname: d.Hostname, UpdateAvailable: d.UpdateAvailable}, nil
+	return DeviceInfo{OS: n.Os, ClientVersion: n.ClientVersion, Hostname: n.Hostname, UpdateAvailable: n.UpdateAvailable}, nil
 }

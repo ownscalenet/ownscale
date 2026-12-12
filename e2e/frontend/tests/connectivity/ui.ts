@@ -350,6 +350,7 @@ export class OrgUI {
       const key = authKeys.find((k) => String(k.id) === resource.id)
       if (
         key &&
+        !key.revoked &&
         !(key.used && !key.reusable) &&
         !(new Date(key.expiration).getTime() <= Date.now())
       ) {
@@ -365,13 +366,14 @@ export class OrgUI {
             return matches.length === 1 ? matches[0] : -1
           }, key.key)
           if (index < 0) throw new Error('Key row missing')
-          await rows.nth(index).getByRole('button', { name: 'Expire Key' }).click()
-          await confirmDialog(this.page, 'Expire key')
+          await rows.nth(index).getByRole('button', { name: 'Revoke' }).click()
+          await confirmDialog(this.page, 'Revoke key')
           await poll(`${this.org} key expiration`, 15_000, async () => {
             const observed = (await this.read<AuthKeysResponse>('/api/auth-keys')).authKeys.find(
               (k) => String(k.id) === resource.id,
             )
             return !observed ||
+              observed.revoked ||
               (observed.used && !observed.reusable) ||
               new Date(observed.expiration).getTime() <= Date.now()
               ? true

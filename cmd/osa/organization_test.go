@@ -70,10 +70,11 @@ func TestProbeHeadscale(t *testing.T) {
 	withNode := func(t testing.TB) string {
 		sock := hstest.Headscale(t)
 		c := hscl.NewUnix(sock)
-		if _, err := c.CreateUser(t.Context(), hscl.CreateUserParams{Name: "alice"}); err != nil {
+		alice, err := c.CreateUser(t.Context(), hscl.CreateUserParams{Name: "alice"})
+		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := c.RegisterNode(t.Context(), "alice", hstest.PendingNode(t, sock, "alice", "laptop")); err != nil {
+		if _, err := c.RegisterNode(t.Context(), alice.ID, hstest.PendingNode(t, sock, "laptop")); err != nil {
 			t.Fatal(err)
 		}
 		return sock

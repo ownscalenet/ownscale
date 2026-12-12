@@ -63,7 +63,9 @@ func uniqueHeadscaleName(candidate, provider, userID string, existing []hscl.Use
 // createHeadscaleUser creates the headscale user of the ownscale user
 // about to be created with params, carrying the OIDC identity of params.ID
 // so that person's tailnet logins land on it, and the email their login
-// provider reported. A user whose identity can't be set is deleted again.
+// provider reported. headscale refuses an email another user has, so such
+// a user, e.g. one spoofing a member's email, gets none. A user whose
+// identity can't be set is deleted again.
 func (h *Handlers) createHeadscaleUser(ctx context.Context, subdomain string, client *hscl.Client, params sqlcgen.CreateUserParams) (string, error) {
 	hsUsers, err := client.ListUsers(ctx)
 	if err != nil {
@@ -73,12 +75,17 @@ func (h *Handlers) createHeadscaleUser(ctx context.Context, subdomain string, cl
 	if candidate == "" {
 		candidate = "user"
 	}
-	created, err := client.CreateUser(ctx, hscl.CreateUserParams{
+	hsParams := hscl.CreateUserParams{
 		Name:        uniqueHeadscaleName(candidate, params.Provider, params.ID, hsUsers),
 		Email:       params.Email,
 		DisplayName: params.Name,
 		PictureURL:  params.AvatarUrl,
-	})
+	}
+	created, err := client.CreateUser(ctx, hsParams)
+	if errors.Is(err, hscl.ErrEmailTaken) {
+		hsParams.Email = ""
+		created, err = client.CreateUser(ctx, hsParams)
+	}
 	if err != nil {
 		return "", err
 	}

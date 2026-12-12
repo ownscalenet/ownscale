@@ -82,11 +82,11 @@ func TestCreateAuthKeySuccess(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if resp.AuthKey.Key != "nodekey:newkey" {
+	if resp.AuthKey.Key != "hskey-auth-newkey-secret" {
 		t.Errorf("unexpected auth key: %+v", resp.AuthKey)
 	}
 	last := (*requests)[len(*requests)-1]
-	if last.Method != http.MethodPost || !strings.HasSuffix(last.URL.Path, "/preauthkey") {
+	if last.Method != http.MethodPost || last.URL.Path != v0+"/auth-keys" {
 		t.Errorf("unexpected upstream request: %s %s", last.Method, last.URL.Path)
 	}
 }
@@ -105,36 +105,42 @@ func TestCreateAuthKeyTagOnly(t *testing.T) {
 	}
 }
 
-func TestExpireAuthKey(t *testing.T) {
-	h, queries := newTestHandlers(t)
-	user, client, requests := activeOrgUser(t, h, queries)
-
-	req := withPathValue(withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodPost, "/api/auth-keys/1/expire", nil), user), client), "id", "1")
-	rec := httptest.NewRecorder()
-	h.ExpireAuthKey(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	last := (*requests)[len(*requests)-1]
-	if !strings.HasSuffix(last.URL.Path, "/preauthkey/expire") {
-		t.Errorf("unexpected upstream request path: %s", last.URL.Path)
-	}
-}
-
-func TestDeleteAuthKey(t *testing.T) {
+func TestRevokeAuthKey(t *testing.T) {
 	h, queries := newTestHandlers(t)
 	user, client, requests := activeOrgUser(t, h, queries)
 
 	req := withPathValue(withHeadscaleClient(withTestUser(httptest.NewRequest(http.MethodDelete, "/api/auth-keys/1", nil), user), client), "id", "1")
 	rec := httptest.NewRecorder()
-	h.DeleteAuthKey(rec, req)
+	h.RevokeAuthKey(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 	last := (*requests)[len(*requests)-1]
-	if last.Method != http.MethodDelete || !strings.HasSuffix(last.URL.Path, "/preauthkey") || last.URL.Query().Get("id") != "1" {
+	if last.Method != http.MethodDelete || !strings.HasSuffix(last.URL.Path, "/auth-keys/1") {
 		t.Errorf("unexpected upstream request: %s %s", last.Method, last.URL)
+	}
+}
+
+// TestCreateTaggedAuthKeyWithNewTag: headscale refuses a key with a tag
+// the policy has no owner for, so creating one adds the tag to tagOwners.
+func TestCreateTaggedAuthKeyWithNewTag(t *testing.T) {
+	h, o := newRealOrgTestHandlers(t)
+	owner := o.createMember(t, h, RoleOwner, "google", "owner@corp.com", true)
+
+	body := strings.NewReader(`{"aclTags":["tag:brand-new"],"expiryDays":1}`)
+	req := withHeadscaleClientOrg(withTestUser(httptest.NewRequest(http.MethodPost, "/api/auth-keys", body), owner), o.client, o.org)
+	rec := httptest.NewRecorder()
+	h.CreateAuthKey(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	policy, err := o.client.GetPolicy(t.Context())
+	if err != nil {
+		t.Fatalf("GetPolicy: %v", err)
+	}
+	if !strings.Contains(policy, `"tag:brand-new"`) {
+		t.Errorf("policy has no owner for tag:brand-new: %s", policy)
 	}
 }

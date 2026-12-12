@@ -35,7 +35,7 @@ test('Run tests and Save show failing policy tests', async ({ page }) => {
 
   await editor.fill(policy('"accept":["10.0.0.2:22"]'))
   await page.getByRole('button', { name: 'Run tests' }).click()
-  const failure = page.getByRole('alert').filter({ hasText: 'expected ALLOWED, got DENIED' })
+  const failure = page.getByRole('alert').filter({ hasText: 'want accept, got deny' })
   await expect(failure).toBeVisible()
   await expect(failure).toContainText('10.0.0.1 -> 10.0.0.2:22')
 

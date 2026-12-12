@@ -1,6 +1,7 @@
 package orgs
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"regexp"
@@ -213,7 +214,7 @@ func withSplit(split map[string][]string) DNSConfig {
 // reported and leaves the org unavailable.
 func TestSettingsRestartFailureLeavesUnavailable(t *testing.T) {
 	svc, o := newTestOrgService(t)
-	svc.createFn = func(headscaleParams) (*hscontrol.Headscale, error) {
+	svc.createFn = func(context.Context, headscaleParams) (*hscontrol.Headscale, error) {
 		return nil, errors.New("headscale failed (injected)")
 	}
 
@@ -232,13 +233,13 @@ func TestSettingsApplyToRunningHeadscale(t *testing.T) {
 	// exposes the config of a running one.
 	var hs *types.Config
 	create := svc.createFn
-	svc.createFn = func(p headscaleParams) (*hscontrol.Headscale, error) {
+	svc.createFn = func(ctx context.Context, p headscaleParams) (*hscontrol.Headscale, error) {
 		cfg, err := headscaleConfig(p)
 		if err != nil {
 			return nil, err
 		}
 		hs = cfg
-		return create(p)
+		return create(ctx, p)
 	}
 	org := createStarted(t, svc, "acme")
 	port, _ := svc.LookupPort("acme")

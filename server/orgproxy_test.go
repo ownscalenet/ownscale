@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ownscalenet/ownscale/orgs"
@@ -120,9 +121,14 @@ func TestOrgProxyUpgrade(t *testing.T) {
 }
 
 // TestOrgProxyKeyCORS checks that the console origin may fetch
-// headscale's /key endpoint, which the in-browser Tailscale client needs.
+// headscale's /key endpoint, which the in-browser Tailscale client needs,
+// with a single Access-Control-Allow-Origin.
 func TestOrgProxyKeyCORS(t *testing.T) {
+	// Like headscale, which lets any origin GET /key.
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/key" {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+		}
 		_, _ = w.Write([]byte("pubkey"))
 	}))
 	t.Cleanup(backend.Close)
@@ -140,10 +146,10 @@ func TestOrgProxyKeyCORS(t *testing.T) {
 		wantCode   int
 		wantOrigin string
 	}{
-		{"console fetch", http.MethodGet, "/key", console, http.StatusOK, console},
+		{"console fetch", http.MethodGet, "/key", console, http.StatusOK, "*"},
 		{"preflight", http.MethodOptions, "/key", console, http.StatusNoContent, console},
-		{"other origin", http.MethodGet, "/key", "https://evil.example", http.StatusOK, ""},
-		{"no origin", http.MethodGet, "/key", "", http.StatusOK, ""},
+		{"other origin", http.MethodGet, "/key", "https://evil.example", http.StatusOK, "*"},
+		{"no origin", http.MethodGet, "/key", "", http.StatusOK, "*"},
 		{"other path", http.MethodGet, "/ts2021", console, http.StatusOK, ""},
 	}
 	for _, tt := range tests {
@@ -158,7 +164,7 @@ func TestOrgProxyKeyCORS(t *testing.T) {
 			if rr.Code != tt.wantCode {
 				t.Fatalf("status = %d, want %d", rr.Code, tt.wantCode)
 			}
-			if got := rr.Header().Get("Access-Control-Allow-Origin"); got != tt.wantOrigin {
+			if got := strings.Join(rr.Header().Values("Access-Control-Allow-Origin"), ", "); got != tt.wantOrigin {
 				t.Errorf("Access-Control-Allow-Origin = %q, want %q", got, tt.wantOrigin)
 			}
 		})
